@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const DEFAULT_HERO_IMAGE_URL = '/src/assets/images/hero_mojo_desk_1796273961303.jpg';
+const LEGACY_DEFAULT_HERO_IMAGE_URL = '/src/assets/images/hero_mojo_desk_1796273961303.jpg';
+export const DEFAULT_HERO_IMAGE_URL = '/assets/aistudio/PHOTO-2026-12-03-09-52-05_8f19312b.jpg';
 
 export interface SiteSettings {
   heroImageUrl: string;
@@ -38,11 +39,11 @@ function ensureSettingsLoaded(): SiteSettings {
     }
     if (fs.existsSync(SETTINGS_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) as Partial<SiteSettings>;
+      const rawHero = typeof parsed.heroImageUrl === 'string' ? parsed.heroImageUrl.trim() : '';
+      const migratedHero =
+        !rawHero || rawHero === LEGACY_DEFAULT_HERO_IMAGE_URL ? DEFAULT_HERO_IMAGE_URL : rawHero;
       settingsCache = {
-        heroImageUrl:
-          typeof parsed.heroImageUrl === 'string' && parsed.heroImageUrl.trim()
-            ? parsed.heroImageUrl.trim()
-            : DEFAULT_HERO_IMAGE_URL,
+        heroImageUrl: migratedHero,
         demosPermanentlyDeleted: parsed.demosPermanentlyDeleted === true,
         visitCount: toSafeNonNegativeInt(parsed.visitCount),
         ratingSum: toSafeNonNegativeInt(parsed.ratingSum),
@@ -50,6 +51,9 @@ function ensureSettingsLoaded(): SiteSettings {
         updatedAt:
           typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       };
+      if (rawHero === LEGACY_DEFAULT_HERO_IMAGE_URL) {
+        persistSettings(settingsCache);
+      }
       return settingsCache;
     }
   } catch (err) {

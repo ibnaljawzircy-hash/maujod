@@ -144,7 +144,7 @@ export const CLAIM_STATUS_LABELS: Record<ClaimStatus, string> = {
   rejected: 'تم إغلاق الطلب',
 };
 
-export const HERO_IMAGE_URL = '/src/assets/images/hero_mojo_desk_1796273961303.jpg';
+export const HERO_IMAGE_URL = '/assets/aistudio/PHOTO-2026-12-03-09-52-05_8f19312b.jpg';
 
 export const PRESET_GALLERY_IMAGES: {
   id: string;

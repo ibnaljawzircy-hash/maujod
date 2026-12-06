@@ -345,7 +345,7 @@ function MojoShell() {
                     <div className="w-full h-56 sm:h-80 lg:flex-1 lg:min-h-[300px] rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80">
                       <img
                         src={heroImageUrl}
-                        alt="رف منظم لمفقودات الطلاب في المدرسة يضم جاكيت مدرسي ولانش بوكس ومقلمة وزمزمية"
+                        alt="مدخل وممر مدرسة ابن الجوزي للموهوبين"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
