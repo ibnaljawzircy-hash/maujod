@@ -175,6 +175,14 @@ export function createApiApp(): express.Express {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
+  // Never cache dynamic API responses in browsers or Vercel Edge CDN
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
+
   // ===========================================================================
   // PUBLIC CATALOG & SITE SETTINGS
   // ===========================================================================
@@ -365,16 +373,32 @@ export function createApiApp(): express.Express {
       res.status(429).json({ ok: false, error: 'تم تجاوز عدد المحاولات مؤقتاً.' });
       return;
     }
-    if (!isAdminSetupRequired()) {
-      res.status(409).json({
-        ok: false,
-        error: 'تم تعيين كلمة سر المدير مسبقاً، يرجى تسجيل الدخول مباشرة.',
-      });
-      return;
-    }
 
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    // If admin password is already configured (e.g. via Vercel Environment Variables
+    // or a previous setup), authenticate directly if credentials match, or instruct
+    // the client to switch immediately to the standard login screen.
+    if (!isAdminSetupRequired()) {
+      if (verifyAdminCredentials(email, password)) {
+        const token = signAdminSessionToken();
+        const session: ManagementSession = {
+          role: 'admin',
+          id: 'admin',
+          name: 'مدير النظام',
+          identifier: getAdminEmail(),
+        };
+        res.json({ ok: true, token, session });
+        return;
+      }
+      res.status(401).json({
+        ok: false,
+        alreadyConfigured: true,
+        error: 'تم تفعيل كلمة سر المدير مسبقاً، والرقم السري المدخل غير صحيح.',
+      });
+      return;
+    }
 
     if (email !== getAdminEmail()) {
       res.status(400).json({ ok: false, error: 'البريد الإلكتروني غير مطابق لبريد الإدارة المعتمد.' });
@@ -387,7 +411,11 @@ export function createApiApp(): express.Express {
 
     const claimed = claimInitialAdminPassword(email, password);
     if (!claimed) {
-      res.status(409).json({ ok: false, error: 'تعذر تفعيل كلمة السر، يرجى المحاولة مجدداً.' });
+      res.status(409).json({
+        ok: false,
+        alreadyConfigured: true,
+        error: 'تعذر تفعيل كلمة السر، يرجى المحاولة مجدداً.',
+      });
       return;
     }
 

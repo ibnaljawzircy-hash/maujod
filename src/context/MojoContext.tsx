@@ -198,7 +198,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
 
   const fetchAdminStatus = useCallback(async () => {
     try {
-      const resp = await fetch('/api/auth/admin/status', { cache: 'no-store' });
+      const resp = await fetch(`/api/auth/admin/status?t=${Date.now()}`, { cache: 'no-store' });
       if (!resp.ok) return;
       const data = await parseJsonResponse<{
         adminEmail?: string;
@@ -368,7 +368,16 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       token?: string;
       session?: ManagementSession;
       error?: string;
+      alreadyConfigured?: boolean;
     }>(resp);
+    if (data.alreadyConfigured || resp.status === 409) {
+      setAdminAuthStatus((prev) => ({
+        adminEmail: prev?.adminEmail || email || 'ibnaljawzircy@gmail.com',
+        setupRequired: false,
+        envManaged: prev?.envManaged ?? false,
+      }));
+      void fetchAdminStatus();
+    }
     if (!resp.ok || !data.ok || !data.token || !data.session) {
       throw new Error(data.error || 'تعذر تفعيل كلمة سر المدير.');
     }
