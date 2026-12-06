@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveDataDir, safePersistJson } from './storagePath.ts';
 
 export type ServerClaimStatus = 'pending' | 'received' | 'rejected';
 
@@ -31,7 +32,7 @@ export interface StudentRedactedClaim {
   updatedAt: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = resolveDataDir();
 const CLAIMS_FILE = path.resolve(DATA_DIR, 'claims.json');
 
 let claimsCache: ServerClaimRecord[] | null = null;
@@ -58,12 +59,7 @@ function ensureStoreLoaded(): ServerClaimRecord[] {
 }
 
 function persistStore(records: ServerClaimRecord[]): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  const tmpFile = `${CLAIMS_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(records, null, 2), 'utf8');
-  fs.renameSync(tmpFile, CLAIMS_FILE);
+  safePersistJson(CLAIMS_FILE, records);
 }
 
 export function getAllClaimsForAdmin(): ServerClaimRecord[] {

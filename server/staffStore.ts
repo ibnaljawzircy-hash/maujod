@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveDataDir, safePersistJson } from './storagePath.ts';
 
 export interface StaffMemberRecord {
   id: string;
@@ -34,7 +35,7 @@ export const DEFAULT_ADMIN_EMAIL = (
   process.env.ADMIN_EMAIL?.trim().toLowerCase() || 'ibnaljawzircy@gmail.com'
 );
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = resolveDataDir();
 const STAFF_FILE = path.resolve(DATA_DIR, 'staff.json');
 
 let storeCache: AuthStoreData | null = null;
@@ -73,12 +74,7 @@ function ensureStoreLoaded(): AuthStoreData {
 }
 
 function persistStore(data: AuthStoreData): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  const tmpFile = `${STAFF_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
-  fs.renameSync(tmpFile, STAFF_FILE);
+  safePersistJson(STAFF_FILE, data);
 }
 
 export function hashPassword(password: string): string {

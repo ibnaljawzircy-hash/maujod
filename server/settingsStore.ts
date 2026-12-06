@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { resolveDataDir, safePersistJson } from './storagePath.ts';
 
 const LEGACY_DEFAULT_HERO_IMAGE_URL = '/src/assets/images/hero_mojo_desk_1796273961303.jpg';
 export const DEFAULT_HERO_IMAGE_URL = '/assets/aistudio/PHOTO-2026-12-03-09-52-05_8f19312b.jpg';
@@ -13,18 +14,13 @@ export interface SiteSettings {
   updatedAt: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = resolveDataDir();
 const SETTINGS_FILE = path.resolve(DATA_DIR, 'settings.json');
 
 let settingsCache: SiteSettings | null = null;
 
 function persistSettings(settings: SiteSettings): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  const tmpFile = `${SETTINGS_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(settings, null, 2), 'utf8');
-  fs.renameSync(tmpFile, SETTINGS_FILE);
+  safePersistJson(SETTINGS_FILE, settings);
 }
 
 function toSafeNonNegativeInt(val: unknown): number {

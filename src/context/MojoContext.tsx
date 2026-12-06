@@ -101,6 +101,15 @@ interface MojoContextValue {
 
 const MojoContext = createContext<MojoContextValue | null>(null);
 
+async function parseJsonResponse<T>(resp: Response): Promise<T> {
+  const text = await resp.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error('تعذر الاتصال بخادم المنصة. يرجى التأكد من تفعيل مسار /api وإعادة المحاولة.');
+  }
+}
+
 export function MojoProvider({ children }: { children: React.ReactNode }) {
   // Strictly held in React state memory (never localStorage or sessionStorage)
   const [phoneToken, setPhoneToken] = useState<string | null>(null);
@@ -330,7 +339,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ digits: digitsAfter966 }),
     });
-    const data = (await resp.json()) as { ok?: boolean; token?: string; error?: string };
+    const data = await parseJsonResponse<{ ok?: boolean; token?: string; error?: string }>(resp);
     if (!resp.ok || !data.ok || !data.token) {
       throw new Error(
         data.error || 'رقم الجوال غير مسجل ضمن أرقام التواصل المعتمدة في المدرسة.',
@@ -353,12 +362,12 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseJsonResponse<{
       ok?: boolean;
       token?: string;
       session?: ManagementSession;
       error?: string;
-    };
+    }>(resp);
     if (!resp.ok || !data.ok || !data.token || !data.session) {
       throw new Error(data.error || 'تعذر تفعيل كلمة سر المدير.');
     }
@@ -373,13 +382,13 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseJsonResponse<{
       ok?: boolean;
       token?: string;
       session?: ManagementSession;
       error?: string;
       setupRequired?: boolean;
-    };
+    }>(resp);
     if (data.setupRequired) {
       void fetchAdminStatus();
     }
@@ -398,11 +407,11 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ digits: digitsAfter966 }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseJsonResponse<{
       ok?: boolean;
       status?: 'setup_required' | 'password_required';
       error?: string;
-    };
+    }>(resp);
     if (!resp.ok || !data.ok || !data.status) {
       throw new Error(data.error || 'رقم الجوال غير مسجل ضمن فريق العمل.');
     }
@@ -415,12 +424,12 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ digits: digitsAfter966, password }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseJsonResponse<{
       ok?: boolean;
       token?: string;
       session?: ManagementSession;
       error?: string;
-    };
+    }>(resp);
     if (!resp.ok || !data.ok || !data.token || !data.session) {
       throw new Error(data.error || 'تعذر تعيين كلمة السر.');
     }
@@ -434,12 +443,12 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ digits: digitsAfter966, password }),
     });
-    const data = (await resp.json()) as {
+    const data = await parseJsonResponse<{
       ok?: boolean;
       token?: string;
       session?: ManagementSession;
       error?: string;
-    };
+    }>(resp);
     if (!resp.ok || !data.ok || !data.token || !data.session) {
       throw new Error(data.error || 'رقم الجوال أو كلمة السر غير صحيحة.');
     }
@@ -460,7 +469,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       },
       body: JSON.stringify({ currentPassword, newPassword }),
     });
-    const data = (await resp.json()) as { ok?: boolean; token?: string; error?: string };
+    const data = await parseJsonResponse<{ ok?: boolean; token?: string; error?: string }>(resp);
     if (resp.status === 401) {
       clearManagementSession();
       throw new Error(data.error || 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.');

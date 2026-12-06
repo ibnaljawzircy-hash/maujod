@@ -5,6 +5,7 @@ import {
   isDemosPermanentlyDeleted,
   setDemosPermanentlyDeleted,
 } from './settingsStore.ts';
+import { resolveDataDir, safePersistJson } from './storagePath.ts';
 
 export type ServerItemCategory =
   | 'jackets'
@@ -34,7 +35,7 @@ export interface ServerLostItem {
   updatedAt: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = resolveDataDir();
 const ITEMS_FILE = path.resolve(DATA_DIR, 'items.json');
 
 const INITIAL_SEED_ITEMS: ReadonlyArray<
@@ -110,12 +111,7 @@ const INITIAL_SEED_ITEMS: ReadonlyArray<
 let itemsCache: ServerLostItem[] | null = null;
 
 function persistItems(records: ServerLostItem[]): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  const tmpFile = `${ITEMS_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(records, null, 2), 'utf8');
-  fs.renameSync(tmpFile, ITEMS_FILE);
+  safePersistJson(ITEMS_FILE, records);
 }
 
 const STARTER_TITLES = new Set(INITIAL_SEED_ITEMS.map((item) => item.title));
