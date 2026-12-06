@@ -530,8 +530,9 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         throw new Error('تم إغلاق نافذة تسجيل الدخول بحساب Google قبل إكمالها.');
       }
       if (err instanceof Error && err.message.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'maujod.vercel.app';
         throw new Error(
-          'يرجى إضافة رابط الموقع في Vercel إلى Authorized Domains في لوحة Firebase Authentication لتفعيل الدخول بحساب Google.',
+          `يرجى إضافة النطاق (${host}) إلى Authorized Domains في لوحة Firebase Authentication لتفعيل الدخول بحساب Google.`,
         );
       }
       throw err;

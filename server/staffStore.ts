@@ -104,12 +104,37 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+function stripInvisibleAndQuotes(raw: string): string {
+  let cleaned = raw.replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '').trim();
+  if (
+    cleaned.length >= 2 &&
+    ((cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'")))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
+
+function toWesternDigitsServer(raw: string): string {
+  return raw
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function normalizePasswordCandidate(raw: string): string {
+  return toWesternDigitsServer(raw.replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '').trim());
+}
+
 export function getAdminEmail(): string {
-  return process.env.ADMIN_EMAIL?.trim().toLowerCase() || ensureStoreLoaded().adminEmail;
+  const envEmail = process.env.ADMIN_EMAIL
+    ? stripInvisibleAndQuotes(process.env.ADMIN_EMAIL).toLowerCase()
+    : '';
+  return envEmail || ensureStoreLoaded().adminEmail;
 }
 
 function getEnvAdminPassword(): string {
-  return (process.env.ADMIN_PASSWORD ?? '').trim();
+  return stripInvisibleAndQuotes(process.env.ADMIN_PASSWORD ?? '');
 }
 
 export function isAdminEnvPasswordConfigured(): boolean {
@@ -124,26 +149,35 @@ export function isAdminSetupRequired(): boolean {
 
 export function claimInitialAdminPassword(email: string, password: string): boolean {
   if (!isAdminSetupRequired()) return false;
-  if (email.trim().toLowerCase() !== getAdminEmail()) return false;
+  if (stripInvisibleAndQuotes(email).toLowerCase() !== getAdminEmail()) return false;
   const store = ensureStoreLoaded();
-  store.adminPasswordHash = hashPassword(password);
+  store.adminPasswordHash = hashPassword(normalizePasswordCandidate(password));
   store.adminTokenVersion += 1;
   persistStore(store);
   return true;
 }
 
 export function verifyAdminCredentials(email: string, password: string): boolean {
-  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedEmail = stripInvisibleAndQuotes(email).toLowerCase();
   if (normalizedEmail !== getAdminEmail()) return false;
 
   const envPassword = getEnvAdminPassword();
   if (envPassword.length > 0) {
-    return timingSafeStringEqual(password, envPassword);
+    return (
+      timingSafeStringEqual(password, envPassword) ||
+      timingSafeStringEqual(
+        normalizePasswordCandidate(password),
+        normalizePasswordCandidate(envPassword),
+      )
+    );
   }
 
   const store = ensureStoreLoaded();
   if (!store.adminPasswordHash) return false;
-  return verifyPasswordHash(password, store.adminPasswordHash);
+  return (
+    verifyPasswordHash(password, store.adminPasswordHash) ||
+    verifyPasswordHash(normalizePasswordCandidate(password), store.adminPasswordHash)
+  );
 }
 
 export function getAdminTokenVersion(): number {

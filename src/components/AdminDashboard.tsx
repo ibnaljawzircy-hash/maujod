@@ -102,6 +102,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   const [adminEmail, setAdminEmail] = useState('ibnaljawzircy@gmail.com');
   const [adminPass, setAdminPass] = useState('');
   const [adminPassConfirm, setAdminPassConfirm] = useState('');
+  const [showAdminPass, setShowAdminPass] = useState(false);
 
   const [staffStep, setStaffStep] = useState<StaffStep>('phone');
   const [staffDigits, setStaffDigits] = useState('');
@@ -371,16 +372,25 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       id="admin-pass-input"
-                      type="password"
+                      type={showAdminPass ? 'text' : 'password'}
                       dir="ltr"
+                      autoComplete="current-password"
                       required
                       minLength={4}
                       maxLength={100}
                       placeholder="••••••••"
                       value={adminPass}
                       onChange={(e) => setAdminPass(e.target.value)}
-                      className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                      className="w-full pr-10 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPass((prev) => !prev)}
+                      aria-label={showAdminPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showAdminPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 
