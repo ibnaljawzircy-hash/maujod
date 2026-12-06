@@ -51,6 +51,7 @@
         "email": {
           "type": "string",
           "format": "email",
+          "minLength": 5,
           "maxLength": 120,
           "description": "Administrator email address"
         },
@@ -62,9 +63,44 @@
       },
       "required": ["email", "createdAt"]
     },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Delegated school staff member authorized to add, hide, and hand over lost items without delete privileges.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Display name of delegated staff member"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^\\+?[0-9]{8,15}$",
+          "description": "Saudi mobile phone number of the staff member"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this staff account is active"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of staff creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last staff status update"
+        }
+      },
+      "required": ["name", "phone", "active", "createdAt", "updatedAt"]
+    },
     "LostItem": {
       "title": "LostItem",
-      "description": "A lost student item collected at school and published on Mojo platform. Contains zero PII.",
+      "description": "A lost student item collected at school and published on Mawjood platform. Contains zero PII.",
       "type": "object",
       "properties": {
         "title": {
@@ -132,7 +168,21 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "Admin UID who created the item"
+          "description": "Admin or staff UID who created the item"
+        },
+        "createdByLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display label of who published the item"
+        },
+        "isDemo": {
+          "type": "boolean",
+          "description": "Whether this item is a starter demo sample"
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Whether this item is hidden from the public catalog while kept in admin inventory"
         },
         "createdAt": {
           "type": "string",
@@ -158,13 +208,16 @@
         "claimedByUid",
         "handedOverTo",
         "createdBy",
+        "createdByLabel",
+        "isDemo",
+        "hidden",
         "createdAt",
         "updatedAt"
       ]
     },
     "ClaimRequest": {
       "title": "ClaimRequest",
-      "description": "Pickup request submitted by a parent or student after logging in with their mobile phone number. Strictly PII-isolated to the claimant and school admins.",
+      "description": "Pickup request submitted by a parent or student. Strictly PII-isolated to the claimant and school admins/staff.",
       "type": "object",
       "properties": {
         "itemId": {
@@ -259,6 +312,48 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public homepage configuration and aggregate platform metrics (hero image, demo deletion flag, visit count, star rating totals). Zero PII.",
+      "type": "object",
+      "properties": {
+        "heroImageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 560000,
+          "description": "URL or compressed data URI for homepage hero photo"
+        },
+        "demosPermanentlyDeleted": {
+          "type": "boolean",
+          "description": "Whether starter demo items were permanently deleted by admin"
+        },
+        "visitCount": {
+          "type": "number",
+          "description": "Aggregate number of platform visits"
+        },
+        "ratingSum": {
+          "type": "number",
+          "description": "Cumulative sum of star ratings (1..5)"
+        },
+        "ratingCount": {
+          "type": "number",
+          "description": "Total number of star ratings submitted"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last settings or metrics update"
+        }
+      },
+      "required": [
+        "heroImageUrl",
+        "demosPermanentlyDeleted",
+        "visitCount",
+        "ratingSum",
+        "ratingCount",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -270,13 +365,21 @@
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "School administrator role documents."
     },
+    "/staffMembers/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Delegated school staff records isolated to admins and the staff member."
+    },
     "/lostItems/{itemId}": {
       "schema": { "$ref": "#/entities/LostItem" },
-      "description": "Public school lost-and-found catalog items containing zero PII."
+      "description": "Public school lost-and-found catalog items containing zero PII (supports hidden flag for admin inventory)."
     },
     "/claimRequests/{claimId}": {
       "schema": { "$ref": "#/entities/ClaimRequest" },
       "description": "PII-isolated pickup claim requests linked atomically to lost items."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Public site configuration and aggregate visit/star-rating counters stored at /siteSettings/public."
     }
   }
 }

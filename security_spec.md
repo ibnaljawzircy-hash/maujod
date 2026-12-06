@@ -1,15 +1,17 @@
-# Security Specification — منصة موجو (Mojo School Lost & Found)
+# Security Specification — منصة موجود (Mawjood School Lost & Found)
 
 ## 1. Data Invariants & Relationship Mapping
 - **Master Source of Truth**:
-  - `/admins/{adminId}` and the bootstrapped verified school admin email (`ibnaljawzircy@gmail.com`) control catalog management and final handover verification (`received`).
-  - `/lostItems/{itemId}` stores public, non-PII lost item records. Only admins can create, edit item metadata, delete, or mark an item `received` (تم الاستلام).
-  - `/claimRequests/{claimId}` belongs to a specific `LostItem` (`itemId`) and a specific verified user (`claimantUid`). Creating a claim MUST verify via `exists()` and `get()` that the target `LostItem` exists and is `available`, and MUST atomically transition that `LostItem` to `claimed` with `activeClaimId == claimId` verified via `getAfter()`.
-  - `/users/{userId}` stores private parent mobile numbers and student info. Strictly readable/writable only by the owner (`request.auth.uid == userId`) or school admin.
+  - `/admins/{adminId}` and the bootstrapped verified school admin email (`ibnaljawzircy@gmail.com`) control full catalog management, permanent deletion, homepage hero settings, and staff delegation.
+  - `/staffMembers/{staffId}` stores delegated school staff (active flag + phone). Active staff can create, hide/show, and hand over `/lostItems/{itemId}`, and resolve `/claimRequests/{claimId}`, but are strictly blocked from deleting items or modifying `/siteSettings/{settingId}` or `/staffMembers/{staffId}`.
+  - `/lostItems/{itemId}` stores non-PII lost item records (`hidden: false` is publicly readable; `hidden: true` is restricted to admins/active staff).
+  - `/claimRequests/{claimId}` belongs to a specific `LostItem` (`itemId`) and a specific verified user (`claimantUid`). Creating a claim MUST verify via `exists()` and `get()` that the target `LostItem` exists, is visible (`hidden == false`), and is `available`, and MUST atomically transition that `LostItem` to `claimed` with `activeClaimId == claimId` verified via `getAfter()`.
+  - `/siteSettings/{settingId}` (`public` doc only) stores hero image URL, permanent demo deletion flag, and aggregate visit/star-rating totals. Only `isAdmin()` can create, delete, or modify `heroImageUrl` / `demosPermanentlyDeleted`; verified users can increment `visitCount` by `+1` or add a single `1..5` star rating atomically.
+  - `/users/{userId}` stores private parent mobile numbers and student info. Strictly readable/writable only by `isOwner(userId)` or `isAdmin()`.
 - **PII Isolation**:
-  - Mobile phone numbers (`phone`, `parentPhone`) exist ONLY inside `/users/{userId}` and `/claimRequests/{claimId}`. Neither collection permits public reads or blanket `isSignedIn()` reads.
+  - Mobile phone numbers (`phone`, `parentPhone`) exist ONLY inside `/users/{userId}`, `/staffMembers/{staffId}`, and `/claimRequests/{claimId}`. None of these collections permit public reads or blanket `isSignedIn()` reads.
 - **Terminal State Locking**:
-  - Once a `LostItem` or `ClaimRequest` reaches `status == 'received'` (تم الاستلام), non-admin updates are strictly blocked; only `isAdmin()` may override.
+  - Once a `LostItem` or `ClaimRequest` reaches `status == 'received'` (تم الاستلام), non-management updates are strictly blocked; only `isAdmin()` or `isActiveStaff()` may override.
 - **Temporal Integrity**:
   - `createdAt` must equal `request.time` on creation and remain immutable thereafter. `updatedAt` must equal `request.time` on every create and update.
 
@@ -17,14 +19,14 @@
 Every one of these 12 adversarial payloads MUST result in `PERMISSION_DENIED`:
 
 1. **Identity Spoofing on Claim Create**: Parent A tries to create a `ClaimRequest` with `claimantUid: "victim_uid"`.
-2. **Self-Assigned Admin Privilege Escalation**: Non-admin user tries to create `/admins/{myUid}` or inject `isAdmin: true` into `/users/{myUid}`.
-3. **Shadow Field Injection (Ghost Field)**: Parent adds an unexpected key `isVerified: true` to `/users/{uid}` or `/claimRequests/{id}`.
-4. **Unverified Email Spoofing**: User with `email: "ibnaljawzircy@gmail.com"` and `email_verified: false` tries to create a `/lostItems/{id}` document.
-5. **PII Blanket Read on ClaimRequests**: Authenticated Parent B tries to `get` or `list` Parent A's `/claimRequests/{claimId}` containing `parentPhone`.
-6. **PII Blanket Read on Users**: Authenticated Parent B tries to `get` `/users/parentA`.
+2. **Self-Assigned Admin/Staff Privilege Escalation**: Non-admin user tries to create `/admins/{myUid}` or `/staffMembers/{myUid}`.
+3. **Shadow Field Injection (Ghost Field)**: User adds an unexpected key `isVerified: true` to `/lostItems/{id}`, `/siteSettings/public`, or `/claimRequests/{id}`.
+4. **Unverified Email Spoofing**: User with `email: "ibnaljawzircy@gmail.com"` and `email_verified: false` tries to write `/lostItems/{id}` or `/siteSettings/public`.
+5. **PII Blanket Read on ClaimRequests & StaffMembers**: Authenticated Parent B tries to `get` or `list` Parent A's `/claimRequests/{claimId}` or `/staffMembers/{staffId}`.
+6. **Hidden Item Leak**: Unauthenticated visitor tries to `get` or `list` a `/lostItems/{itemId}` where `hidden == true`.
 7. **State Shortcutting (Skip to Received)**: Parent tries to update `/lostItems/{itemId}` directly to `status: "received"` instead of `status: "claimed"`.
 8. **Orphaned Claim Write (No Atomic Batch)**: Parent creates `/claimRequests/{claimId}` without atomically updating `/lostItems/{itemId}` to `status: "claimed"` and `activeClaimId: claimId`.
-9. **Double-Claiming an Already Claimed/Received Item**: Parent B tries to claim a `/lostItems/{itemId}` whose `status` is already `"claimed"` or `"received"`.
-10. **Path Variable Poisoning (ID Injection)**: Attacker tries to write `/claimRequests/bad..id$with/spaces` or a 200-character ID.
-11. **Value Poisoning & Denial-of-Wallet Oversized String**: Parent tries to write a 5000-character `parentName` or invalid `parentPhone: "not-a-phone"`.
-12. **Timestamp Tampering & Immutable Field Mutation**: Parent tries to forge `createdAt` to a past timestamp or mutate `createdBy` / `createdAt` during an update.
+9. **Double-Claiming or Claiming Hidden Item**: Parent B tries to claim a `/lostItems/{itemId}` whose `status` is already `"claimed"`/`"received"` or `hidden == true`.
+10. **Staff Unauthorized Delete**: Delegated staff member tries to `delete` a `/lostItems/{itemId}` or modify `/siteSettings/public`.
+11. **Metric Manipulation**: Non-admin tries to inflate `visitCount` by `+100` or submit a `ratingSum` delta of `+99` or overwrite `heroImageUrl` on `/siteSettings/public`.
+12. **Path Variable Poisoning & Timestamp Tampering**: Attacker tries to write `/lostItems/bad..id$space` or forge `createdAt` to a past timestamp or mutate `createdBy` / `createdAt` during an update.

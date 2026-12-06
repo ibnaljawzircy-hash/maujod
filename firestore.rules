@@ -40,12 +40,22 @@ service cloud.firestore {
       );
     }
 
+    function isActiveStaff() {
+      return isVerified()
+        && exists(/databases/$(database)/documents/staffMembers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staffMembers/$(request.auth.uid)).data.active == true;
+    }
+
+    function isManagement() {
+      return isAdmin() || isActiveStaff();
+    }
+
     function isOwner(uid) {
       return isVerified() && request.auth.uid == uid;
     }
 
     // -------------------------------------------------------------------------
-    // Validation Blueprints (synchronized with firebase-blueprint.json)
+    // Validation Blueprints (synchronized verbatim with firebase-blueprint.json)
     // -------------------------------------------------------------------------
     function isValidUserProfile(data) {
       return data.keys().hasAll(['fullName', 'phone', 'studentName', 'studentClass', 'createdAt', 'updatedAt'])
@@ -65,16 +75,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['name', 'phone', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'phone', 'active', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 16 && data.phone.matches('^\\+?[0-9]{8,15}$')
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidLostItem(data) {
       return data.keys().hasAll([
           'title', 'category', 'description', 'foundLocation', 'foundDate',
           'referenceCode', 'imageUrl', 'status', 'activeClaimId', 'claimedByUid',
-          'handedOverTo', 'createdBy', 'createdAt', 'updatedAt'
+          'handedOverTo', 'createdBy', 'createdByLabel', 'isDemo', 'hidden',
+          'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'title', 'category', 'description', 'foundLocation', 'foundDate',
           'referenceCode', 'imageUrl', 'status', 'activeClaimId', 'claimedByUid',
-          'handedOverTo', 'createdBy', 'createdAt', 'updatedAt'
+          'handedOverTo', 'createdBy', 'createdByLabel', 'isDemo', 'hidden',
+          'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.category is string && data.category in ['jackets', 'lunchboxes', 'stationery', 'bags', 'bottles', 'other']
@@ -88,6 +110,9 @@ service cloud.firestore {
         && data.claimedByUid is string && data.claimedByUid.size() <= 128
         && data.handedOverTo is string && data.handedOverTo.size() <= 100
         && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdByLabel is string && data.createdByLabel.size() >= 1 && data.createdByLabel.size() <= 100
+        && data.isDemo is bool
+        && data.hidden is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -118,17 +143,54 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'heroImageUrl', 'demosPermanentlyDeleted', 'visitCount', 'ratingSum', 'ratingCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'heroImageUrl', 'demosPermanentlyDeleted', 'visitCount', 'ratingSum', 'ratingCount', 'updatedAt'
+        ])
+        && data.heroImageUrl is string && data.heroImageUrl.size() >= 1 && data.heroImageUrl.size() <= 560000
+        && data.demosPermanentlyDeleted is bool
+        && data.visitCount is int && data.visitCount >= 0
+        && data.ratingSum is int && data.ratingSum >= 0
+        && data.ratingCount is int && data.ratingCount >= 0
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Action Helpers
     // -------------------------------------------------------------------------
     function isParentSubmitClaimOnItem() {
-      return existing().status == 'available'
+      return existing().hidden == false
+        && existing().status == 'available'
         && incoming().status == 'claimed'
         && incoming().claimedByUid == request.auth.uid
         && isValidId(incoming().activeClaimId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeClaimId', 'claimedByUid', 'updatedAt'])
         && existsAfter(/databases/$(database)/documents/claimRequests/$(incoming().activeClaimId))
         && getAfter(/databases/$(database)/documents/claimRequests/$(incoming().activeClaimId)).data.claimantUid == request.auth.uid;
+    }
+
+    function isStaffItemUpdate() {
+      return isActiveStaff()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'activeClaimId', 'claimedByUid', 'handedOverTo', 'hidden', 'updatedAt'
+        ]);
+    }
+
+    function isIncrementVisitAction() {
+      return isVerified()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['visitCount', 'updatedAt'])
+        && incoming().visitCount == existing().visitCount + 1;
+    }
+
+    function isSubmitStarRatingAction() {
+      return isVerified()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ratingSum', 'ratingCount', 'updatedAt'])
+        && incoming().ratingCount == existing().ratingCount + 1
+        && incoming().ratingSum >= existing().ratingSum + 1
+        && incoming().ratingSum <= existing().ratingSum + 5;
     }
 
     // -------------------------------------------------------------------------
@@ -175,10 +237,30 @@ service cloud.firestore {
       allow delete: if isValidId(adminId) && isAdmin();
     }
 
-    // 3. Public School Lost Items Catalog (Zero PII)
+    // 3. Delegated School Staff Registry (PII Isolated: phone)
+    match /staffMembers/{staffId} {
+      allow get: if isValidId(staffId) && (isOwner(staffId) || isAdmin());
+      allow list: if isBootstrappedAdmin() || (isVerified() && isAdmin());
+      allow create: if isVerified()
+        && isValidId(staffId)
+        && isValidStaffMember(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidStaffMember(incoming())
+        && isVerified()
+        && isValidId(staffId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow delete: if isValidId(staffId) && isAdmin();
+    }
+
+    // 4. Public School Lost Items Catalog (Zero PII; hidden items restricted to management)
     match /lostItems/{itemId} {
-      allow get: if isValidId(itemId);
-      allow list: if resource.data.status in ['available', 'claimed', 'received'];
+      allow get: if isValidId(itemId) && (existing().hidden == false || isManagement());
+      allow list: if (resource.data.hidden == false && resource.data.status in ['available', 'claimed', 'received'])
+        || (isVerified() && isManagement());
       allow create: if isVerified()
         && isValidId(itemId)
         && isValidLostItem(incoming())
@@ -188,7 +270,7 @@ service cloud.firestore {
         && incoming().claimedByUid == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && isManagement();
       allow update: if isValidLostItem(incoming())
         && isVerified()
         && isValidId(itemId)
@@ -196,17 +278,18 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          isAdmin() ||
+          isStaffItemUpdate() || (
             existing().status != 'received' && isParentSubmitClaimOnItem()
           )
         );
       allow delete: if isValidId(itemId) && isAdmin();
     }
 
-    // 4. Pickup Claim Requests (PII Isolated: parentPhone, parentName, studentName)
+    // 5. Pickup Claim Requests (PII Isolated: parentPhone, parentName, studentName)
     match /claimRequests/{claimId} {
-      allow get: if isVerified() && isValidId(claimId) && (existing().claimantUid == request.auth.uid || isAdmin());
-      allow list: if isVerified() && (isBootstrappedAdmin() || resource.data.claimantUid == request.auth.uid);
+      allow get: if isVerified() && isValidId(claimId) && (existing().claimantUid == request.auth.uid || isManagement());
+      allow list: if isVerified() && (isManagement() || resource.data.claimantUid == request.auth.uid);
       allow create: if isVerified()
         && isValidId(claimId)
         && isValidClaimRequest(incoming())
@@ -216,6 +299,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/lostItems/$(incoming().itemId))
+        && get(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.hidden == false
         && get(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.status == 'available'
         && getAfter(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.status == 'claimed'
         && getAfter(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.activeClaimId == claimId;
@@ -228,13 +312,36 @@ service cloud.firestore {
         && incoming().itemReferenceCode == existing().itemReferenceCode
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && isAdmin()
+        && isManagement()
         && (
           (existing().status == 'pending' && incoming().status == 'received' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])) ||
           (existing().status == 'pending' && incoming().status == 'rejected' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])) ||
-          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']))
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']))
         );
       allow delete: if isValidId(claimId) && isAdmin();
+    }
+
+    // 6. Site Settings & Aggregate Platform Metrics (Zero PII)
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'public';
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(settingId)
+        && settingId == 'public'
+        && isValidSiteSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidSiteSettings(incoming())
+        && isVerified()
+        && isValidId(settingId)
+        && settingId == 'public'
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          isIncrementVisitAction() ||
+          isSubmitStarRatingAction()
+        );
+      allow delete: if isValidId(settingId) && isAdmin();
     }
   }
 }

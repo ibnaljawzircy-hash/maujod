@@ -62,8 +62,10 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     mgmtSession,
     isAdmin,
     isStaff,
+    isCloudAdmin,
     adminAuthStatus,
     refreshAdminStatus,
+    signInAdminWithGoogle,
     setupInitialAdminPassword,
     loginAdmin,
     checkStaffPhone,
@@ -108,6 +110,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [cloudConnectBusy, setCloudConnectBusy] = useState(false);
 
   useEffect(() => {
     if (!mgmtSession) {
@@ -211,6 +214,20 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         setAdminPassConfirm('');
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
+      } finally {
+        setAuthBusy(false);
+      }
+    }
+
+    async function handleGoogleAdminSignIn() {
+      setAuthError('');
+      setAuthBusy(true);
+      try {
+        await signInAdminWithGoogle();
+      } catch (err) {
+        setAuthError(
+          err instanceof Error ? err.message : 'تعذر تسجيل الدخول بحساب Google المعتمد.',
+        );
       } finally {
         setAuthBusy(false);
       }
@@ -406,6 +423,25 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     : setupRequired
                       ? 'تفعيل كلمة السر والدخول للوحة الإدارة'
                       : 'دخول لوحة الإدارة'}
+                </button>
+
+                <div className="relative py-1">
+                  <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                    <div className="w-full border-t border-slate-200" />
+                  </div>
+                  <div className="relative flex justify-center text-xs">
+                    <span className="bg-white px-2.5 text-slate-400">أو</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleGoogleAdminSignIn()}
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 text-sm font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#103576] shrink-0" />
+                  <span>الدخول بحساب Google المعتمد (حفظ سحابي دائم)</span>
                 </button>
               </form>
             ) : staffStep === 'phone' ? (
@@ -786,6 +822,20 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     }
   }
 
+  async function handleConnectCloudAdmin() {
+    setAdminError('');
+    setCloudConnectBusy(true);
+    try {
+      await signInAdminWithGoogle();
+    } catch (err) {
+      setAdminError(
+        err instanceof Error ? err.message : 'تعذر ربط حساب Google المعتمد للحفظ السحابي.',
+      );
+    } finally {
+      setCloudConnectBusy(false);
+    }
+  }
+
   return (
     <section className="max-w-7xl mx-auto py-10 px-4 sm:px-6 lg:px-8 space-y-8">
       {/* Header & Role Context */}
@@ -859,6 +909,28 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
           </button>
         </div>
       </div>
+
+      {/* Actionable Cloud Link Prompt (shown only for Admin when not yet linked to Google Cloud Auth) */}
+      {isAdmin && !isCloudAdmin && (
+        <div className="bg-[#103576]/6 border border-[#103576]/20 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+            لحفظ القطع المفقودة وصورة الواجهة بشكل دائم في قاعدة البيانات السحابية عبر جميع الأجهزة، اربط جلسة الإدارة بحساب Google المعتمد (
+            <span className="font-mono text-[#103576]" dir="ltr">
+              ibnaljawzircy@gmail.com
+            </span>
+            ).
+          </p>
+          <button
+            type="button"
+            disabled={cloudConnectBusy}
+            onClick={() => void handleConnectCloudAdmin()}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>{cloudConnectBusy ? 'جارٍ الربط...' : 'ربط حساب Google الآن'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Workspace Tabs */}
       <div
