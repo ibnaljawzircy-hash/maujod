@@ -80,7 +80,7 @@ export function WhatsAppShareModal({ item, onClose }: WhatsAppShareModalProps) {
               placeholder="0551234567 — اتركه فارغاً للإرسال لمجموعة أولياء الأمور"
               value={recipientPhone}
               onChange={(e) => setRecipientPhone(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
+              className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
             />
             <p className="text-xs text-slate-500 mt-1">
               اترك الحقل فارغاً لاختيار مجموعة واتساب لأولياء الأمور أو قائمة البث مباشرة.
@@ -99,7 +99,7 @@ export function WhatsAppShareModal({ item, onClose }: WhatsAppShareModalProps) {
               rows={9}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full px-3.5 py-3 text-sm leading-relaxed bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
+              className="w-full px-3.5 py-3 text-sm leading-relaxed bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
             />
           </div>
 
@@ -111,7 +111,7 @@ export function WhatsAppShareModal({ item, onClose }: WhatsAppShareModalProps) {
             >
               {copied ? (
                 <>
-                  <Check className="w-4 h-4 text-emerald-700" />
+                  <Check className="w-4 h-4 text-[#103576]" />
                   <span>تم نسخ نص الإعلان</span>
                 </>
               ) : (

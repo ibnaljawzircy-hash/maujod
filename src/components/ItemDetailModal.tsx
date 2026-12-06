@@ -117,7 +117,7 @@ export function ItemDetailModal({
                 <span
                   className={`inline-flex items-center gap-1.5 font-medium ${
                     item.status === 'available'
-                      ? 'text-[#0F766E]'
+                      ? 'text-[#103576]'
                       : item.status === 'claimed'
                         ? 'text-amber-700'
                         : 'text-slate-600'
@@ -154,7 +154,7 @@ export function ItemDetailModal({
           <div className="lg:col-span-6 p-6 flex flex-col justify-between bg-[#F8F9FA]/60">
             {submitted ? (
               <div className="my-auto py-8 text-center space-y-4">
-                <div className="w-12 h-12 rounded-xl bg-emerald-100 text-[#0F766E] flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-xl bg-[#103576]/10 text-[#103576] flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <h3 className="text-lg font-bold text-slate-900">
@@ -170,7 +170,7 @@ export function ItemDetailModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+                    className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
                   >
                     العودة لقائمة المفقودات
                   </button>
@@ -221,7 +221,7 @@ export function ItemDetailModal({
                 <button
                   type="button"
                   onClick={onRequestPhoneLogin}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
                 >
                   <Phone className="w-4 h-4" />
                   <span>الدخول برقم الجوال المعتمد في المدرسة</span>
@@ -250,7 +250,7 @@ export function ItemDetailModal({
                     placeholder="مثال: لون داخلي أو ملصق أو علامة تميّز القطعة"
                     value={verificationNote}
                     onChange={(e) => setVerificationNote(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                   />
                 </div>
 
@@ -263,7 +263,7 @@ export function ItemDetailModal({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full px-5 py-3 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  className="w-full px-5 py-3 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                 >
                   {submitting ? 'جارٍ إرسال الطلب...' : 'تأكيد وإرسال طلب الاستلام'}
                 </button>

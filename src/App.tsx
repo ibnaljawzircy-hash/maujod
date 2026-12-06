@@ -151,7 +151,7 @@ function MojoShell() {
               type="button"
               onClick={openCatalogSection}
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'home' ? 'text-slate-900 underline underline-offset-8 decoration-[#0F766E] decoration-2' : ''
+                view === 'home' ? 'text-slate-900 underline underline-offset-8 decoration-[#103576] decoration-2' : ''
               }`}
             >
               المفقودات
@@ -167,7 +167,7 @@ function MojoShell() {
               type="button"
               onClick={() => setView('claims')}
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'claims' ? 'text-slate-900 underline underline-offset-8 decoration-[#0F766E] decoration-2' : ''
+                view === 'claims' ? 'text-slate-900 underline underline-offset-8 decoration-[#103576] decoration-2' : ''
               }`}
             >
               طلباتي
@@ -176,7 +176,7 @@ function MojoShell() {
               type="button"
               onClick={() => setView('admin')}
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'admin' ? 'text-slate-900 underline underline-offset-8 decoration-[#0F766E] decoration-2' : ''
+                view === 'admin' ? 'text-slate-900 underline underline-offset-8 decoration-[#103576] decoration-2' : ''
               }`}
             >
               لوحة الإدارة
@@ -188,7 +188,7 @@ function MojoShell() {
             <button
               type="button"
               onClick={() => handleOpenPhoneModal()}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Phone className="w-3.5 h-3.5 shrink-0" />
               <span>{phoneAuthenticated ? 'مسجل برقم الجوال' : 'دخول برقم الجوال'}</span>
@@ -204,7 +204,7 @@ function MojoShell() {
           <button
             type="button"
             onClick={openCatalogSection}
-            className={`py-1 whitespace-nowrap ${view === 'home' ? 'text-[#0F766E] font-bold' : ''}`}
+            className={`py-1 whitespace-nowrap ${view === 'home' ? 'text-[#103576] font-bold' : ''}`}
           >
             المفقودات
           </button>
@@ -218,14 +218,14 @@ function MojoShell() {
           <button
             type="button"
             onClick={() => setView('claims')}
-            className={`py-1 whitespace-nowrap ${view === 'claims' ? 'text-[#0F766E] font-bold' : ''}`}
+            className={`py-1 whitespace-nowrap ${view === 'claims' ? 'text-[#103576] font-bold' : ''}`}
           >
             طلباتي
           </button>
           <button
             type="button"
             onClick={() => setView('admin')}
-            className={`py-1 whitespace-nowrap ${view === 'admin' ? 'text-[#0F766E] font-bold' : ''}`}
+            className={`py-1 whitespace-nowrap ${view === 'admin' ? 'text-[#103576] font-bold' : ''}`}
           >
             لوحة الإدارة
           </button>
@@ -255,7 +255,7 @@ function MojoShell() {
                       <h1 className="font-display text-slate-900 font-extrabold leading-[1.2] text-[clamp(2rem,5vw,3.5rem)] text-balance">
                         منصة موجود
                       </h1>
-                      <p className="font-display text-base sm:text-xl font-bold text-[#0F766E]">
+                      <p className="font-display text-base sm:text-xl font-bold text-[#103576]">
                         مدرسة ابن الجوزي للموهوبين
                       </p>
                     </div>
@@ -266,7 +266,7 @@ function MojoShell() {
                       <button
                         type="button"
                         onClick={openCatalogSection}
-                        className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                        className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                       >
                         <span>تصفح المفقودات الآن</span>
                         <ArrowUpLeft className="w-4 h-4" />
@@ -329,7 +329,7 @@ function MojoShell() {
 
                       <div className="flex items-center gap-2 text-xs text-slate-600">
                         {ratingFeedback ? (
-                          <span className="font-semibold text-[#0F766E]">{ratingFeedback}</span>
+                          <span className="font-semibold text-[#103576]">{ratingFeedback}</span>
                         ) : null}
                         {ratingCount > 0 ? (
                           <span className="font-mono tabular-nums text-slate-700">
@@ -363,7 +363,7 @@ function MojoShell() {
                   </div>
                   <div>
                     <p className="text-xs text-slate-500">متاح للاستلام الآن</p>
-                    <p className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#0F766E] tabular-nums">
+                    <p className="mt-1 font-display text-2xl sm:text-3xl font-bold text-[#103576] tabular-nums">
                       {stats.available}
                     </p>
                   </div>
@@ -409,7 +409,7 @@ function MojoShell() {
                     placeholder="ابحث عن جاكيت، لانش بوكس، MJ-101..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pr-10 pl-4 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+                    className="w-full pr-10 pl-4 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/20 focus:border-[#103576]"
                   />
                 </div>
               </div>
@@ -491,7 +491,7 @@ function MojoShell() {
                     <button
                       type="button"
                       onClick={() => setView('admin')}
-                      className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+                      className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
                     >
                       الانتقال إلى لوحة الإدارة
                     </button>
@@ -546,7 +546,7 @@ function MojoShell() {
                             <button
                               type="button"
                               onClick={() => setSelectedItemId(item.id)}
-                              className="text-right hover:text-[#0F766E] transition-colors cursor-pointer"
+                              className="text-right hover:text-[#103576] transition-colors cursor-pointer"
                             >
                               {item.title}
                             </button>
@@ -556,7 +556,7 @@ function MojoShell() {
                             <span
                               className={`inline-flex items-center gap-1.5 font-semibold ${
                                 item.status === 'available'
-                                  ? 'text-[#0F766E]'
+                                  ? 'text-[#103576]'
                                   : item.status === 'claimed'
                                     ? 'text-amber-700'
                                     : 'text-slate-500'
@@ -581,7 +581,7 @@ function MojoShell() {
                             onClick={() => setSelectedItemId(item.id)}
                             className={`flex-1 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                               item.status === 'available'
-                                ? 'bg-[#0F766E] hover:bg-[#115E59] text-white'
+                                ? 'bg-[#103576] hover:bg-[#0B2554] text-white'
                                 : 'bg-slate-100 hover:bg-slate-200/80 text-slate-700'
                             }`}
                           >

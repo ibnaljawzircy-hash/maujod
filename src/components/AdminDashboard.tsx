@@ -252,7 +252,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       <section className="max-w-lg mx-auto py-14 px-4">
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="p-6 sm:p-8 border-b border-slate-200 text-center space-y-2">
-            <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0F766E] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#103576] flex items-center justify-center mx-auto">
               <ShieldCheck className="w-6 h-6" />
             </div>
             <h1 className="text-2xl font-bold text-slate-900">دخول قسم الإدارة</h1>
@@ -300,7 +300,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             {loginMode === 'admin' ? (
               <form onSubmit={handleAdminSubmit} className="space-y-4">
                 {setupRequired && (
-                  <div className="p-3.5 bg-emerald-50/80 border border-emerald-200 rounded-lg text-xs text-emerald-950 leading-relaxed">
+                  <div className="p-3.5 bg-[#103576]/8 border border-[#103576]/20 rounded-lg text-xs text-[#103576] leading-relaxed">
                     <strong>تفعيل كلمة سر المدير لأول مرة:</strong> أدخل الرقم السري المعتمد لحساب الإدارة{' '}
                     <span className="font-mono" dir="ltr">
                       {adminEmail}
@@ -325,7 +325,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       required
                       value={adminEmail}
                       onChange={(e) => setAdminEmail(e.target.value)}
-                      className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                      className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
                   </div>
                 </div>
@@ -349,7 +349,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       placeholder="••••••••"
                       value={adminPass}
                       onChange={(e) => setAdminPass(e.target.value)}
-                      className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                      className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
                   </div>
                 </div>
@@ -372,7 +372,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       placeholder="••••••••"
                       value={adminPassConfirm}
                       onChange={(e) => setAdminPassConfirm(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
                   </div>
                 )}
@@ -386,7 +386,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                 >
                   {authBusy
                     ? 'جارٍ التحقق...'
@@ -410,7 +410,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   </label>
                   <div
                     dir="ltr"
-                    className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#0F766E]/25 focus-within:border-[#0F766E]"
+                    className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#103576]/25 focus-within:border-[#103576]"
                   >
                     <span className="inline-flex items-center gap-1.5 px-3.5 bg-slate-100 border-r border-slate-300 text-sm font-mono font-semibold text-slate-700 select-none shrink-0">
                       <Phone className="w-3.5 h-3.5 text-slate-500" />
@@ -439,7 +439,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 <button
                   type="submit"
                   disabled={authBusy || staffDigits.length < 9}
-                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                 >
                   {authBusy ? 'جارٍ التحقق...' : 'متابعة'}
                 </button>
@@ -456,14 +456,14 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       setStaffStep('phone');
                       setAuthError('');
                     }}
-                    className="text-[#0F766E] hover:underline font-medium cursor-pointer"
+                    className="text-[#103576] hover:underline font-medium cursor-pointer"
                   >
                     تغيير الرقم
                   </button>
                 </div>
 
                 {staffStep === 'setup' && (
-                  <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                  <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5 leading-relaxed">
                     هذا دخولك الأول لحساب فريق العمل. يرجى اختيار كلمة السر الخاصة بك الآن، ويمكنك تغييرها لاحقاً من داخل لوحتك.
                   </p>
                 )}
@@ -485,7 +485,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     placeholder="••••••••"
                     value={staffPass}
                     onChange={(e) => setStaffPass(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                   />
                 </div>
 
@@ -507,7 +507,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       placeholder="••••••••"
                       value={staffPassConfirm}
                       onChange={(e) => setStaffPassConfirm(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
                   </div>
                 )}
@@ -521,7 +521,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 <button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                 >
                   {authBusy
                     ? 'جارٍ الحفظ والدخول...'
@@ -779,7 +779,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-slate-200 pb-6">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span className="font-semibold text-[#0F766E]">
+            <span className="font-semibold text-[#103576]">
               {isAdmin ? 'مدير النظام' : 'فريق العمل المفوض'}
             </span>
             <span aria-hidden="true">·</span>
@@ -830,7 +830,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               type="button"
               onClick={handleSeedStarter}
               disabled={seeding}
-              className="px-4 py-2 text-xs font-medium text-[#0F766E] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-[#103576] bg-[#103576]/8 hover:bg-[#103576]/15 border border-[#103576]/25 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               {seeding ? 'جارٍ النشر...' : 'تجهيز 5 مفقودات نموذجية'}
             </button>
@@ -949,7 +949,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       )}
 
       {demoDeletedMsg && (
-        <div className="text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
+        <div className="text-sm text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-4 py-3">
           {demoDeletedMsg}
         </div>
       )}
@@ -995,7 +995,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                           <span
                             className={`font-semibold ${
                               claim.status === 'received'
-                                ? 'text-[#0F766E]'
+                                ? 'text-[#103576]'
                                 : claim.status === 'rejected'
                                   ? 'text-slate-500'
                                   : 'text-amber-700'
@@ -1059,14 +1059,14 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                           onChange={(e) =>
                             setHandoverNotes((prev) => ({ ...prev, [claim.id]: e.target.value }))
                           }
-                          className="flex-1 px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                          className="flex-1 px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                         />
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleApproveClaim(claim)}
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                           >
                             <CheckCircle2 className="w-4 h-4" />
                             <span>{isBusy ? 'جارٍ التأكيد...' : 'اعتماد التسليم (تم الاستلام)'}</span>
@@ -1111,12 +1111,12 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             </div>
 
             {justPublishedItem && (
-              <div className="p-4 bg-emerald-50/80 border border-emerald-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-sm text-emerald-950">
+              <div className="p-4 bg-[#103576]/8 border border-[#103576]/20 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-sm text-[#103576]">
                   <p className="font-semibold">
                     تم نشر «{justPublishedItem.title}» ({justPublishedItem.referenceCode}) بنجاح
                   </p>
-                  <p className="text-xs text-emerald-800 mt-0.5">
+                  <p className="text-xs text-[#103576]/80 mt-0.5">
                     يمكنك الآن إرسال الإعلان مباشرة لمجموعة أولياء الأمور عبر واتساب.
                   </p>
                 </div>
@@ -1148,7 +1148,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   placeholder="مثال: جاكيت رياضي أزرق، لانش بوكس أخضر، مقلمة أقلام..."
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
 
@@ -1163,7 +1163,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   id="add-category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as ItemCategory)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 >
                   {(Object.keys(CATEGORY_LABELS) as ItemCategory[]).map((key) => (
                     <option key={key} value={key}>
@@ -1188,7 +1188,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     required
                     value={referenceCode}
                     onChange={(e) => setReferenceCode(e.target.value.toUpperCase())}
-                    className="flex-1 px-3.5 py-2.5 text-sm font-mono uppercase text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                    className="flex-1 px-3.5 py-2.5 text-sm font-mono uppercase text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                   />
                   <button
                     type="button"
@@ -1216,7 +1216,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   placeholder="مثال: الساحة، المقصف، معمل العلوم، الصف الثالث"
                   value={foundLocation}
                   onChange={(e) => setFoundLocation(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
 
@@ -1234,7 +1234,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   required
                   value={foundDate}
                   onChange={(e) => setFoundDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
 
@@ -1252,7 +1252,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   placeholder="اذكر اللون أو الحجم أو أي تفاصيل تساعد ولي الأمر والطالب على التعرف على القطعة."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
             </div>
@@ -1266,7 +1266,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             <button
               type="submit"
               disabled={savingItem || uploadingImg}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
             >
               <PackagePlus className="w-4 h-4" />
               <span>{savingItem ? 'جارٍ النشر في المنصة...' : 'نشر القطعة في منصة موجود'}</span>
@@ -1318,7 +1318,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     title={preset.label}
                     className={`aspect-square rounded-md overflow-hidden border-2 transition-all cursor-pointer ${
                       imageUrl === preset.url
-                        ? 'border-[#0F766E] ring-2 ring-[#0F766E]/20'
+                        ? 'border-[#103576] ring-2 ring-[#103576]/20'
                         : 'border-slate-200 hover:border-slate-400'
                     }`}
                   >
@@ -1368,7 +1368,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 <button
                   type="button"
                   onClick={() => setTab('add')}
-                  className="px-4 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+                  className="px-4 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
                 >
                   إضافة أول قطعة
                 </button>
@@ -1412,7 +1412,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                             <span
                               className={`font-semibold ${
                                 item.status === 'available'
-                                  ? 'text-[#0F766E]'
+                                  ? 'text-[#103576]'
                                   : item.status === 'claimed'
                                     ? 'text-amber-700'
                                     : 'text-slate-600'
@@ -1457,7 +1457,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                               setDirectHandoverTarget(item);
                               setDirectRecipientName('');
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-md transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-md transition-colors cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>تم الاستلام</span>
@@ -1606,7 +1606,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                           <span
                             className={`text-xs font-semibold ${
                               item.status === 'available'
-                                ? 'text-[#0F766E]'
+                                ? 'text-[#103576]'
                                 : item.status === 'claimed'
                                   ? 'text-amber-700'
                                   : 'text-slate-600'
@@ -1645,7 +1645,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                                   setDirectHandoverTarget(item);
                                   setDirectRecipientName('');
                                 }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-md transition-colors whitespace-nowrap cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>تم الاستلام</span>
@@ -1804,7 +1804,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               </p>
             )}
             {heroMsg && (
-              <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+              <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5">
                 {heroMsg}
               </p>
             )}
@@ -1814,7 +1814,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 type="button"
                 disabled={!heroDraftUrl || heroSaving || heroUploading}
                 onClick={handleSaveHeroImage}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{heroSaving ? 'جارٍ الحفظ...' : 'حفظ واعتماد الصورة الجديدة'}</span>
@@ -1881,7 +1881,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 placeholder="مثال: أ. محمد العتيبي"
                 value={newStaffName}
                 onChange={(e) => setNewStaffName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
               />
             </div>
 
@@ -1894,7 +1894,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               </label>
               <div
                 dir="ltr"
-                className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#0F766E]/25 focus-within:border-[#0F766E]"
+                className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#103576]/25 focus-within:border-[#103576]"
               >
                 <span className="inline-flex items-center gap-1.5 px-3.5 bg-slate-100 border-r border-slate-300 text-sm font-mono font-semibold text-slate-700 select-none shrink-0">
                   966
@@ -1928,7 +1928,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 placeholder="اتركه فارغاً ليختارها المستخدم عند أول دخول"
                 value={newStaffInitialPass}
                 onChange={(e) => setNewStaffInitialPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
               />
             </div>
 
@@ -1938,7 +1938,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               </p>
             )}
             {staffFormMsg && (
-              <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+              <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5">
                 {staffFormMsg}
               </p>
             )}
@@ -1946,7 +1946,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             <button
               type="submit"
               disabled={addingStaff || newStaffDigits.length < 9}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>{addingStaff ? 'جارٍ الإضافة...' : 'إضافة عضو لفريق العمل'}</span>
@@ -1983,7 +1983,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                           <span aria-hidden="true">·</span>
                           <span
                             className={`font-semibold ${
-                              member.active ? 'text-[#0F766E]' : 'text-red-700'
+                              member.active ? 'text-[#103576]' : 'text-red-700'
                             }`}
                           >
                             {member.active ? 'نشط' : 'موقوف'}
@@ -2016,7 +2016,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                           className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                             member.active
                               ? 'text-amber-800 bg-amber-50 hover:bg-amber-100'
-                              : 'text-[#0F766E] bg-emerald-50 hover:bg-emerald-100'
+                              : 'text-[#103576] bg-[#103576]/10 hover:bg-[#103576]/15'
                           }`}
                         >
                           {member.active ? (
@@ -2105,7 +2105,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   required
                   value={currPass}
                   onChange={(e) => setCurrPass(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
 
@@ -2125,7 +2125,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   maxLength={100}
                   value={nextPass}
                   onChange={(e) => setNextPass(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
 
@@ -2145,7 +2145,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   maxLength={100}
                   value={nextPassConfirm}
                   onChange={(e) => setNextPassConfirm(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
 
@@ -2155,7 +2155,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 </p>
               )}
               {passMsg && (
-                <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3.5 py-2.5">
+                <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5">
                   {passMsg}
                 </p>
               )}
@@ -2163,7 +2163,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               <button
                 type="submit"
                 disabled={changingPass}
-                className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
               >
                 {changingPass ? 'جارٍ التحديث...' : 'حفظ كلمة السر الجديدة'}
               </button>
@@ -2202,7 +2202,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 placeholder="مثال: ولي أمر الطالب فيصل — الرابع 1"
                 value={directRecipientName}
                 onChange={(e) => setDirectRecipientName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
               />
             </div>
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -2216,7 +2216,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               <button
                 type="submit"
                 disabled={busyId === directHandoverTarget.id}
-                className="px-5 py-2 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+                className="px-5 py-2 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
               >
                 تأكيد تم الاستلام
               </button>
@@ -2261,7 +2261,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 placeholder="أدخل كلمة سر جديدة (4 خانات فأكثر)"
                 value={resetNewPass}
                 onChange={(e) => setResetNewPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
               />
             </div>
 
@@ -2286,7 +2286,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     setBusyId(null);
                   }
                 }}
-                className="text-xs font-medium text-[#0F766E] hover:underline cursor-pointer"
+                className="text-xs font-medium text-[#103576] hover:underline cursor-pointer"
               >
                 أو اجعله يختار كلمة سر عند الدخول القادم
               </button>
@@ -2302,7 +2302,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 <button
                   type="submit"
                   disabled={busyId === resetTarget.id}
-                  className="px-4 py-2 text-xs font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg cursor-pointer"
                 >
                   حفظ الرقم السري
                 </button>

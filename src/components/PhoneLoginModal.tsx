@@ -96,7 +96,7 @@ export function PhoneLoginModal({
 
         {phoneAuthenticated ? (
           <div className="p-6 space-y-5 text-center">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-[#0F766E] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-xl bg-[#103576]/10 text-[#103576] flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
@@ -111,7 +111,7 @@ export function PhoneLoginModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+                className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
               >
                 متابعة التصفح
               </button>
@@ -141,7 +141,7 @@ export function PhoneLoginModal({
               {/* Fixed 966 Prefix + 9-digit input */}
               <div
                 dir="ltr"
-                className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#0F766E]/25 focus-within:border-[#0F766E]"
+                className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#103576]/25 focus-within:border-[#103576]"
               >
                 <span
                   aria-label="مفتاح الدولة 966 ثابت"
@@ -186,7 +186,7 @@ export function PhoneLoginModal({
               <button
                 type="submit"
                 disabled={submitting || digits.length < 9}
-                className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
                 {submitting ? 'جارٍ التحقق...' : 'دخول برقم الجوال'}
               </button>

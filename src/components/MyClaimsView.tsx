@@ -14,7 +14,7 @@ export function MyClaimsView({ onOpenPhoneLogin, onGoToCatalog }: MyClaimsViewPr
     return (
       <section className="max-w-3xl mx-auto py-16 px-4 text-center">
         <div className="bg-white border border-slate-200 rounded-xl p-10 space-y-4">
-          <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#0F766E] flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-xl bg-slate-100 text-[#103576] flex items-center justify-center mx-auto">
             <Phone className="w-6 h-6" />
           </div>
           <h1 className="text-2xl font-bold text-slate-900">متابعة طلبات الاستلام</h1>
@@ -25,7 +25,7 @@ export function MyClaimsView({ onOpenPhoneLogin, onGoToCatalog }: MyClaimsViewPr
             <button
               type="button"
               onClick={onOpenPhoneLogin}
-              className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+              className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
             >
               الدخول برقم الجوال المعتمد في المدرسة
             </button>
@@ -63,7 +63,7 @@ export function MyClaimsView({ onOpenPhoneLogin, onGoToCatalog }: MyClaimsViewPr
           <button
             type="button"
             onClick={onGoToCatalog}
-            className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F766E] hover:bg-[#115E59] rounded-lg transition-colors cursor-pointer"
+            className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
           >
             تصفح المفقودات
           </button>
@@ -105,7 +105,7 @@ export function MyClaimsView({ onOpenPhoneLogin, onGoToCatalog }: MyClaimsViewPr
                   <span
                     className={`inline-flex items-center gap-1.5 text-sm font-semibold ${
                       isReceived
-                        ? 'text-[#0F766E]'
+                        ? 'text-[#103576]'
                         : isRejected
                           ? 'text-slate-500'
                           : 'text-amber-700'
