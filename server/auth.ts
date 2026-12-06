@@ -5,10 +5,22 @@ import {
   getAdminTokenVersion,
 } from './staffStore.ts';
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET = (() => {
+  const explicit = (process.env.SESSION_SECRET ?? '').trim();
+  if (explicit.length >= 16) return explicit;
+
+  const envAdminPass = (process.env.ADMIN_PASSWORD ?? '').trim();
+  if (envAdminPass.length > 0) {
+    return crypto
+      .createHmac('sha256', envAdminPass)
+      .update(
+        `mawjood-session-signing:${process.env.VERCEL_PROJECT_ID || process.env.ADMIN_EMAIL || 'school'}`,
+      )
+      .digest('hex');
+  }
+
+  return crypto.randomBytes(32).toString('hex');
+})();
 
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 

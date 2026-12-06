@@ -108,8 +108,12 @@ export function getAdminEmail(): string {
   return process.env.ADMIN_EMAIL?.trim().toLowerCase() || ensureStoreLoaded().adminEmail;
 }
 
+function getEnvAdminPassword(): string {
+  return (process.env.ADMIN_PASSWORD ?? '').trim();
+}
+
 export function isAdminEnvPasswordConfigured(): boolean {
-  return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length > 0);
+  return getEnvAdminPassword().length > 0;
 }
 
 export function isAdminSetupRequired(): boolean {
@@ -132,8 +136,8 @@ export function verifyAdminCredentials(email: string, password: string): boolean
   const normalizedEmail = email.trim().toLowerCase();
   if (normalizedEmail !== getAdminEmail()) return false;
 
-  const envPassword = process.env.ADMIN_PASSWORD;
-  if (envPassword && envPassword.length > 0) {
+  const envPassword = getEnvAdminPassword();
+  if (envPassword.length > 0) {
     return timingSafeStringEqual(password, envPassword);
   }
 

@@ -63,6 +63,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     isAdmin,
     isStaff,
     adminAuthStatus,
+    refreshAdminStatus,
     setupInitialAdminPassword,
     loginAdmin,
     checkStaffPhone,
@@ -109,10 +110,22 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   const [authError, setAuthError] = useState('');
 
   useEffect(() => {
+    if (!mgmtSession) {
+      void refreshAdminStatus();
+    }
+  }, [mgmtSession, refreshAdminStatus]);
+
+  useEffect(() => {
     if (adminAuthStatus?.adminEmail) {
       setAdminEmail(adminAuthStatus.adminEmail);
     }
   }, [adminAuthStatus?.adminEmail]);
+
+  useEffect(() => {
+    if (adminAuthStatus?.setupRequired) {
+      setAuthError('');
+    }
+  }, [adminAuthStatus?.setupRequired]);
 
   // ---- Workspace state ----
   const [tab, setTab] = useState<AdminTab>('claims');
@@ -385,10 +398,10 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
                 <button
                   type="submit"
-                  disabled={authBusy}
+                  disabled={authBusy || adminAuthStatus === null}
                   className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                 >
-                  {authBusy
+                  {authBusy || adminAuthStatus === null
                     ? 'جارٍ التحقق...'
                     : setupRequired
                       ? 'تفعيل كلمة السر والدخول للوحة الإدارة'

@@ -42,6 +42,7 @@ interface MojoContextValue {
   isStaff: boolean;
   isManagement: boolean;
   adminAuthStatus: AdminAuthStatus | null;
+  refreshAdminStatus: () => Promise<void>;
   setupInitialAdminPassword: (email: string, password: string) => Promise<void>;
   loginAdmin: (email: string, password: string) => Promise<void>;
   checkStaffPhone: (digitsAfter966: string) => Promise<'setup_required' | 'password_required'>;
@@ -197,13 +198,13 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
 
   const fetchAdminStatus = useCallback(async () => {
     try {
-      const resp = await fetch('/api/auth/admin/status');
+      const resp = await fetch('/api/auth/admin/status', { cache: 'no-store' });
       if (!resp.ok) return;
-      const data = (await resp.json()) as {
+      const data = await parseJsonResponse<{
         adminEmail?: string;
         setupRequired?: boolean;
         envManaged?: boolean;
-      };
+      }>(resp);
       if (data.adminEmail !== undefined) {
         setAdminAuthStatus({
           adminEmail: data.adminEmail,
@@ -390,6 +391,11 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       setupRequired?: boolean;
     }>(resp);
     if (data.setupRequired) {
+      setAdminAuthStatus((prev) => ({
+        adminEmail: prev?.adminEmail || email || 'ibnaljawzircy@gmail.com',
+        setupRequired: true,
+        envManaged: false,
+      }));
       void fetchAdminStatus();
     }
     if (!resp.ok || !data.ok || !data.token || !data.session) {
@@ -898,6 +904,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       isStaff,
       isManagement,
       adminAuthStatus,
+      refreshAdminStatus: fetchAdminStatus,
       setupInitialAdminPassword,
       loginAdmin,
       checkStaffPhone,
@@ -946,6 +953,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       isStaff,
       isManagement,
       adminAuthStatus,
+      fetchAdminStatus,
       clearManagementSession,
       staffList,
       phoneAuthenticated,
