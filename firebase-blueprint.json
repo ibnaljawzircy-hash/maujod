@@ -1,0 +1,282 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private parent or student contact profile linked to an authenticated user account, storing mobile phone number and student class information.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the parent or student"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^\\+?[0-9]{8,15}$",
+          "description": "Normalized mobile phone number"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Student full name"
+        },
+        "studentClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Student grade or classroom label"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest profile update"
+        }
+      },
+      "required": ["fullName", "phone", "studentName", "studentClass", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized school administrator membership record.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Administrator email address"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted"
+        }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "LostItem": {
+      "title": "LostItem",
+      "description": "A lost student item collected at school and published on Mojo platform. Contains zero PII.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Item title in Arabic"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["jackets", "lunchboxes", "stationery", "bags", "bottles", "other"],
+          "description": "Category of the lost school item"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Visual description and helpful details"
+        },
+        "foundLocation": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "School location where the item was found"
+        },
+        "foundDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "ISO date string YYYY-MM-DD when the item was found"
+        },
+        "referenceCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 13,
+          "pattern": "^MJ-[A-Z0-9]{3,10}$",
+          "description": "Unique shelf reference code"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 350000,
+          "description": "Asset URL or compressed data URI for item photograph"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "claimed", "received"],
+          "description": "Lifecycle status of the lost item"
+        },
+        "activeClaimId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Document ID of the active claim request, or empty string"
+        },
+        "claimedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the user who submitted the active claim, or empty string"
+        },
+        "handedOverTo": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Non-PII handover label recorded when marked received"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Admin UID who created the item"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of item publication"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last status or detail change"
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "description",
+        "foundLocation",
+        "foundDate",
+        "referenceCode",
+        "imageUrl",
+        "status",
+        "activeClaimId",
+        "claimedByUid",
+        "handedOverTo",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClaimRequest": {
+      "title": "ClaimRequest",
+      "description": "Pickup request submitted by a parent or student after logging in with their mobile phone number. Strictly PII-isolated to the claimant and school admins.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Referenced LostItem document ID"
+        },
+        "itemTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Snapshot of the claimed item title"
+        },
+        "itemReferenceCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 13,
+          "pattern": "^MJ-[A-Z0-9]{3,10}$",
+          "description": "Snapshot of the claimed item reference code"
+        },
+        "claimantUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated UID of the requesting parent or student"
+        },
+        "parentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Name of the parent or guardian"
+        },
+        "parentPhone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 16,
+          "pattern": "^\\+?[0-9]{8,15}$",
+          "description": "Parent mobile phone number for WhatsApp and pickup verification"
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Name of the student who owns the item"
+        },
+        "studentClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Student grade or class"
+        },
+        "verificationNote": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional identifying details provided by parent or student"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "received", "rejected"],
+          "description": "Claim workflow status"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional note recorded by school administration during handover"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of claim submission"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last claim update"
+        }
+      },
+      "required": [
+        "itemId",
+        "itemTitle",
+        "itemReferenceCode",
+        "claimantUid",
+        "parentName",
+        "parentPhone",
+        "studentName",
+        "studentClass",
+        "verificationNote",
+        "status",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private parent/student mobile phone profiles isolated by user ID."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "School administrator role documents."
+    },
+    "/lostItems/{itemId}": {
+      "schema": { "$ref": "#/entities/LostItem" },
+      "description": "Public school lost-and-found catalog items containing zero PII."
+    },
+    "/claimRequests/{claimId}": {
+      "schema": { "$ref": "#/entities/ClaimRequest" },
+      "description": "PII-isolated pickup claim requests linked atomically to lost items."
+    }
+  }
+}

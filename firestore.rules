@@ -1,0 +1,240 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hardened Global Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'ibnaljawzircy@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (synchronized with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'studentName', 'studentClass', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['fullName', 'phone', 'studentName', 'studentClass', 'createdAt', 'updatedAt'])
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 16 && data.phone.matches('^\\+?[0-9]{8,15}$')
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'createdAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLostItem(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'description', 'foundLocation', 'foundDate',
+          'referenceCode', 'imageUrl', 'status', 'activeClaimId', 'claimedByUid',
+          'handedOverTo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'description', 'foundLocation', 'foundDate',
+          'referenceCode', 'imageUrl', 'status', 'activeClaimId', 'claimedByUid',
+          'handedOverTo', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category is string && data.category in ['jackets', 'lunchboxes', 'stationery', 'bags', 'bottles', 'other']
+        && data.description is string && data.description.size() <= 600
+        && data.foundLocation is string && data.foundLocation.size() >= 2 && data.foundLocation.size() <= 100
+        && data.foundDate is string && data.foundDate.size() == 10 && data.foundDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.referenceCode is string && data.referenceCode.size() >= 6 && data.referenceCode.size() <= 13 && data.referenceCode.matches('^MJ-[A-Z0-9]{3,10}$')
+        && data.imageUrl is string && data.imageUrl.size() <= 350000
+        && data.status is string && data.status in ['available', 'claimed', 'received']
+        && data.activeClaimId is string && data.activeClaimId.size() <= 128
+        && data.claimedByUid is string && data.claimedByUid.size() <= 128
+        && data.handedOverTo is string && data.handedOverTo.size() <= 100
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClaimRequest(data) {
+      return data.keys().hasAll([
+          'itemId', 'itemTitle', 'itemReferenceCode', 'claimantUid',
+          'parentName', 'parentPhone', 'studentName', 'studentClass',
+          'verificationNote', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'itemId', 'itemTitle', 'itemReferenceCode', 'claimantUid',
+          'parentName', 'parentPhone', 'studentName', 'studentClass',
+          'verificationNote', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.itemId)
+        && data.itemTitle is string && data.itemTitle.size() >= 2 && data.itemTitle.size() <= 120
+        && data.itemReferenceCode is string && data.itemReferenceCode.size() >= 6 && data.itemReferenceCode.size() <= 13 && data.itemReferenceCode.matches('^MJ-[A-Z0-9]{3,10}$')
+        && data.claimantUid is string && data.claimantUid.size() >= 1 && data.claimantUid.size() <= 128
+        && data.parentName is string && data.parentName.size() >= 2 && data.parentName.size() <= 100
+        && data.parentPhone is string && data.parentPhone.size() >= 8 && data.parentPhone.size() <= 16 && data.parentPhone.matches('^\\+?[0-9]{8,15}$')
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 60
+        && data.verificationNote is string && data.verificationNote.size() <= 400
+        && data.status is string && data.status in ['pending', 'received', 'rejected']
+        && data.adminNote is string && data.adminNote.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Action Helpers
+    // -------------------------------------------------------------------------
+    function isParentSubmitClaimOnItem() {
+      return existing().status == 'available'
+        && incoming().status == 'claimed'
+        && incoming().claimedByUid == request.auth.uid
+        && isValidId(incoming().activeClaimId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeClaimId', 'claimedByUid', 'updatedAt'])
+        && existsAfter(/databases/$(database)/documents/claimRequests/$(incoming().activeClaimId))
+        && getAfter(/databases/$(database)/documents/claimRequests/$(incoming().activeClaimId)).data.claimantUid == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Private User Profiles (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidUserProfile(incoming())
+        && isVerified()
+        && isValidId(userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'studentName', 'studentClass', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. School Admin Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isVerified()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isValidAdminRecord(incoming())
+        && isVerified()
+        && isValidId(adminId)
+        && incoming().createdAt == existing().createdAt
+        && isAdmin();
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // 3. Public School Lost Items Catalog (Zero PII)
+    match /lostItems/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if resource.data.status in ['available', 'claimed', 'received'];
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidLostItem(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().status == 'available'
+        && incoming().activeClaimId == ''
+        && incoming().claimedByUid == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidLostItem(incoming())
+        && isVerified()
+        && isValidId(itemId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().status != 'received' && isParentSubmitClaimOnItem()
+          )
+        );
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // 4. Pickup Claim Requests (PII Isolated: parentPhone, parentName, studentName)
+    match /claimRequests/{claimId} {
+      allow get: if isVerified() && isValidId(claimId) && (existing().claimantUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (isBootstrappedAdmin() || resource.data.claimantUid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(claimId)
+        && isValidClaimRequest(incoming())
+        && incoming().claimantUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/lostItems/$(incoming().itemId))
+        && get(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.status == 'available'
+        && getAfter(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.status == 'claimed'
+        && getAfter(/databases/$(database)/documents/lostItems/$(incoming().itemId)).data.activeClaimId == claimId;
+      allow update: if isValidClaimRequest(incoming())
+        && isVerified()
+        && isValidId(claimId)
+        && incoming().claimantUid == existing().claimantUid
+        && incoming().itemId == existing().itemId
+        && incoming().itemTitle == existing().itemTitle
+        && incoming().itemReferenceCode == existing().itemReferenceCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && (
+          (existing().status == 'pending' && incoming().status == 'received' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])) ||
+          (existing().status == 'pending' && incoming().status == 'rejected' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(claimId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "منصة موجو",
+  "description": "منصة مدرسية لجمع وإعلان أدوات الطلاب المفقودة ومشاركتها عبر واتساب لأولياء الأمور وتقديم طلبات الاستلام برقم الجوال.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
