@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
   findStaffById,
-  getAdminEmail,
   getAdminTokenVersion,
 } from './staffStore.ts';
 
@@ -119,8 +118,8 @@ export function verifyManagementToken(token: string): ManagementSession | null {
     return {
       role: 'admin',
       id: 'admin',
-      name: 'مدير النظام',
-      identifier: getAdminEmail(),
+      name: 'إدارة المدرسة',
+      identifier: 'حساب الإدارة',
     };
   }
 

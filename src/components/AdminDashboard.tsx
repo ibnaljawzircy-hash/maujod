@@ -11,7 +11,6 @@ import {
   KeyRound,
   Lock,
   LogOut,
-  Mail,
   MessageCircle,
   PackagePlus,
   RefreshCw,
@@ -64,10 +63,8 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     mgmtSession,
     isAdmin,
     isStaff,
-    isCloudAdmin,
     adminAuthStatus,
     refreshAdminStatus,
-    signInAdminWithGoogle,
     setupInitialAdminPassword,
     loginAdmin,
     loginStaffByName,
@@ -102,7 +99,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
   // ---- Login screen state ----
   const [loginMode, setLoginMode] = useState<LoginMode>('admin');
-  const [adminEmail, setAdminEmail] = useState('ibnaljawzircy@gmail.com');
   const [adminPass, setAdminPass] = useState('');
   const [adminPassConfirm, setAdminPassConfirm] = useState('');
   const [showAdminPass, setShowAdminPass] = useState(false);
@@ -113,19 +109,12 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [cloudConnectBusy, setCloudConnectBusy] = useState(false);
 
   useEffect(() => {
     if (!mgmtSession) {
       void refreshAdminStatus();
     }
   }, [mgmtSession, refreshAdminStatus]);
-
-  useEffect(() => {
-    if (adminAuthStatus?.adminEmail) {
-      setAdminEmail(adminAuthStatus.adminEmail);
-    }
-  }, [adminAuthStatus?.adminEmail]);
 
   useEffect(() => {
     if (adminAuthStatus?.setupRequired) {
@@ -194,15 +183,15 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   const [deletingDemos, setDeletingDemos] = useState(false);
   const [demoDeletedMsg, setDemoDeletedMsg] = useState('');
 
-  // Reset tab if a staff member cannot view admin-only tabs
+  // Reset tab if a team member tries to access team account management (Admin-only)
   useEffect(() => {
-    if (isStaff && (tab === 'staff' || tab === 'hero')) {
+    if (isStaff && tab === 'staff') {
       setTab('claims');
     }
   }, [isStaff, tab]);
 
   // =========================================================================
-  // LOGIN VIEW (ADMIN EMAIL+PASSWORD OR DELEGATED STAFF PHONE+PASSWORD)
+  // LOGIN VIEW (DIRECT PASSCODE-ONLY ADMIN OR STUDENT-NAME TEAM LOGIN)
   // =========================================================================
   if (!mgmtSession) {
     const setupRequired = Boolean(adminAuthStatus?.setupRequired);
@@ -211,34 +200,20 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       e.preventDefault();
       setAuthError('');
       if (setupRequired && adminPass !== adminPassConfirm) {
-        setAuthError('كلمتا السر غير متطابقتين.');
+        setAuthError('الرقمان السريان غير متطابقين.');
         return;
       }
       setAuthBusy(true);
       try {
         if (setupRequired) {
-          await setupInitialAdminPassword(adminEmail, adminPass);
+          await setupInitialAdminPassword(adminPass);
         } else {
-          await loginAdmin(adminEmail, adminPass);
+          await loginAdmin(adminPass);
         }
         setAdminPass('');
         setAdminPassConfirm('');
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
-      } finally {
-        setAuthBusy(false);
-      }
-    }
-
-    async function handleGoogleAdminSignIn() {
-      setAuthError('');
-      setAuthBusy(true);
-      try {
-        await signInAdminWithGoogle();
-      } catch (err) {
-        setAuthError(
-          err instanceof Error ? err.message : 'تعذر تسجيل الدخول بحساب Google المعتمد.',
-        );
       } finally {
         setAuthBusy(false);
       }
@@ -318,30 +293,69 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
           <div className="p-6 sm:p-8">
             {loginMode === 'admin' ? (
-              <div className="space-y-5">
-                {/* Primary Cloud Admin Sign-In (Permanent Firestore Persistence) */}
-                <div className="space-y-2.5">
-                  <button
-                    type="button"
-                    disabled={authBusy}
-                    onClick={() => void handleGoogleAdminSignIn()}
-                    className="w-full inline-flex items-center justify-center gap-2.5 py-3 px-5 text-sm font-semibold text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+              <form onSubmit={handleAdminSubmit} className="space-y-4">
+                {setupRequired && (
+                  <div className="p-3.5 bg-[#103576]/8 border border-[#103576]/20 rounded-lg text-xs text-[#103576] leading-relaxed">
+                    <strong>تفعيل الرقم السري للإدارة لأول مرة:</strong> أدخل الرقم السري المعتمد لحساب الإدارة لتفعيله والدخول مباشرة.
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="admin-pass-input"
+                    className="block text-sm font-medium text-slate-700 mb-1.5"
                   >
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>
-                      {authBusy
-                        ? 'جارٍ الدخول...'
-                        : 'الدخول بحساب Google المعتمد (حفظ سحابي دائم)'}
-                    </span>
-                  </button>
-                  <p className="text-[11px] text-slate-600 text-center leading-relaxed">
-                    الخيار الموصى به لحساب الإدارة (
-                    <span className="font-mono text-[#103576]" dir="ltr">
-                      ibnaljawzircy@gmail.com
-                    </span>
-                    ) — يحفظ جميع القطع والصور وحسابات الفريق دائماً في قاعدة البيانات السحابية ولا تُحذف عند التحديث.
-                  </p>
+                    {setupRequired ? 'الرقم السري للإدارة (تفعيل لأول مرة)' : 'الرقم السري للإدارة'}
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="admin-pass-input"
+                      type={showAdminPass ? 'text' : 'password'}
+                      dir="ltr"
+                      autoComplete="current-password"
+                      autoFocus
+                      required
+                      minLength={4}
+                      maxLength={100}
+                      placeholder="أدخل الرقم السري فقط"
+                      value={adminPass}
+                      onChange={(e) => setAdminPass(e.target.value)}
+                      className="w-full pr-10 pl-10 py-3 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPass((prev) => !prev)}
+                      aria-label={showAdminPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showAdminPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
+
+                {setupRequired && (
+                  <div>
+                    <label
+                      htmlFor="admin-pass-confirm"
+                      className="block text-sm font-medium text-slate-700 mb-1.5"
+                    >
+                      تأكيد الرقم السري
+                    </label>
+                    <input
+                      id="admin-pass-confirm"
+                      type={showAdminPass ? 'text' : 'password'}
+                      dir="ltr"
+                      required
+                      minLength={4}
+                      maxLength={100}
+                      placeholder="أعد إدخال الرقم السري"
+                      value={adminPassConfirm}
+                      onChange={(e) => setAdminPassConfirm(e.target.value)}
+                      className="w-full px-3.5 py-3 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                    />
+                  </div>
+                )}
 
                 {authError && (
                   <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
@@ -349,118 +363,18 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   </p>
                 )}
 
-                <div className="relative py-1">
-                  <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                    <div className="w-full border-t border-slate-200" />
-                  </div>
-                  <div className="relative flex justify-center text-xs">
-                    <span className="bg-white px-2.5 text-slate-500">
-                      أو الدخول بكلمة السر (حفظ مؤقت فقط)
-                    </span>
-                  </div>
-                </div>
-
-                <form onSubmit={handleAdminSubmit} className="space-y-4">
-                  {setupRequired && (
-                    <div className="p-3.5 bg-[#103576]/8 border border-[#103576]/20 rounded-lg text-xs text-[#103576] leading-relaxed">
-                      <strong>تفعيل كلمة سر المدير لأول مرة:</strong> أدخل الرقم السري المعتمد لحساب الإدارة{' '}
-                      <span className="font-mono" dir="ltr">
-                        {adminEmail}
-                      </span>{' '}
-                      لتفعيله وحفظه بشكل مشفر على الخادم.
-                    </div>
-                  )}
-
-                  <div>
-                    <label
-                      htmlFor="admin-email-input"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      البريد الإلكتروني للإدارة
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="admin-email-input"
-                        type="email"
-                        dir="ltr"
-                        required
-                        value={adminEmail}
-                        onChange={(e) => setAdminEmail(e.target.value)}
-                        className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="admin-pass-input"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      {setupRequired ? 'الرقم السري للمدير (تعيين لأول مرة)' : 'الرقم السري'}
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        id="admin-pass-input"
-                        type={showAdminPass ? 'text' : 'password'}
-                        dir="ltr"
-                        autoComplete="current-password"
-                        required
-                        minLength={4}
-                        maxLength={100}
-                        placeholder="••••••••"
-                        value={adminPass}
-                        onChange={(e) => setAdminPass(e.target.value)}
-                        className="w-full pr-10 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAdminPass((prev) => !prev)}
-                        aria-label={showAdminPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                      >
-                        {showAdminPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {setupRequired && (
-                    <div>
-                      <label
-                        htmlFor="admin-pass-confirm"
-                        className="block text-sm font-medium text-slate-700 mb-1.5"
-                      >
-                        تأكيد الرقم السري
-                      </label>
-                      <input
-                        id="admin-pass-confirm"
-                        type="password"
-                        dir="ltr"
-                        required
-                        minLength={4}
-                        maxLength={100}
-                        placeholder="••••••••"
-                        value={adminPassConfirm}
-                        onChange={(e) => setAdminPassConfirm(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={authBusy || adminAuthStatus === null}
-                    className="w-full py-2.5 px-5 text-sm font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
-                  >
-                    {authBusy || adminAuthStatus === null
-                      ? 'جارٍ التحقق...'
-                      : setupRequired
-                        ? 'تفعيل كلمة السر والدخول المؤقت'
-                        : 'دخول مؤقت بكلمة السر'}
-                  </button>
-                </form>
-              </div>
+                <button
+                  type="submit"
+                  disabled={authBusy || adminAuthStatus === null}
+                  className="w-full py-3 px-5 text-sm font-semibold text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                >
+                  {authBusy || adminAuthStatus === null
+                    ? 'جارٍ الدخول...'
+                    : setupRequired
+                      ? 'تفعيل الرقم السري والدخول المباشر'
+                      : 'دخول مباشر للوحة الإدارة'}
+                </button>
+              </form>
             ) : (
               <form onSubmit={handleStaffNameLogin} className="space-y-4">
                 <p className="text-xs text-slate-600 leading-relaxed">
@@ -882,20 +796,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     }
   }
 
-  async function handleConnectCloudAdmin() {
-    setAdminError('');
-    setCloudConnectBusy(true);
-    try {
-      await signInAdminWithGoogle();
-    } catch (err) {
-      setAdminError(
-        err instanceof Error ? err.message : 'تعذر ربط حساب Google المعتمد للحفظ السحابي.',
-      );
-    } finally {
-      setCloudConnectBusy(false);
-    }
-  }
-
   return (
     <section className="max-w-7xl mx-auto py-10 px-4 sm:px-6 lg:px-8 space-y-8">
       {/* Header & Role Context */}
@@ -903,18 +803,14 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <span className="font-semibold text-[#103576]">
-              {isAdmin ? 'مدير النظام' : 'فريق العمل المفوض'}
+              {isAdmin ? 'حساب الإدارة' : 'فريق العمل (صلاحية كاملة)'}
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-medium text-slate-700">{mgmtSession.name}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums" dir="ltr">
-              {mgmtSession.identifier}
-            </span>
             {isStaff && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>صلاحية كاملة: نشر وتسليم القطع وإضافة وتغيير الصور</span>
+                <span>صلاحية كاملة: النشر، الصور، التسليم، الحذف، إدارة الطلبات وصورة الواجهة</span>
               </>
             )}
           </div>
@@ -937,7 +833,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {isAdmin && demoItems.length > 0 && (
+          {demoItems.length > 0 && (
             <button
               type="button"
               onClick={() => setConfirmDeleteDemosOpen(true)}
@@ -948,7 +844,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             </button>
           )}
 
-          {isAdmin && adminItems.length === 0 && !demosPermanentlyDeleted && (
+          {adminItems.length === 0 && !demosPermanentlyDeleted && (
             <button
               type="button"
               onClick={handleSeedStarter}
@@ -969,33 +865,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
           </button>
         </div>
       </div>
-
-      {/* Actionable Cloud Link Warning (shown when Admin is in temporary password-only mode) */}
-      {isAdmin && !isCloudAdmin && (
-        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <p className="text-xs sm:text-sm font-bold text-amber-950">
-              تنبيه: أنت تعمل الآن بوضع الحفظ المؤقت (غير مرتبط بقاعدة البيانات السحابية)
-            </p>
-            <p className="text-xs text-amber-900 leading-relaxed">
-              أي قطع أو صور أو حسابات فريق تضيفها قبل ربط حساب Google (
-              <span className="font-mono font-semibold" dir="ltr">
-                ibnaljawzircy@gmail.com
-              </span>
-              ) تُحفظ مؤقتاً فقط وقد تُمسح عند تحديث المنصة. اضغط الربط الآن لترحيل البيانات الحالية وحفظ كل جديد بشكل دائم.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={cloudConnectBusy}
-            onClick={() => void handleConnectCloudAdmin()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>{cloudConnectBusy ? 'جارٍ الربط...' : 'ربط حساب Google الآن'}</span>
-          </button>
-        </div>
-      )}
 
       {/* Workspace Tabs */}
       <div
@@ -1043,25 +912,23 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
           سجل القطع ({adminItems.length}
           {hiddenCount > 0 ? ` · مخفي ${hiddenCount}` : ''})
         </button>
-        {isAdmin && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'hero'}
-            onClick={() => {
-              setTab('hero');
-              setHeroErr('');
-              setHeroMsg('');
-            }}
-            className={`px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              tab === 'hero'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            صورة الواجهة
-          </button>
-        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'hero'}
+          onClick={() => {
+            setTab('hero');
+            setHeroErr('');
+            setHeroMsg('');
+          }}
+          className={`px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            tab === 'hero'
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          صورة الواجهة
+        </button>
         {isAdmin && (
           <button
             type="button"
@@ -1528,10 +1395,10 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         </div>
       )}
 
-      {/* TAB 3: Inventory Table (Delete strictly Admin-only) */}
+      {/* TAB 3: Inventory Table (Full operational permissions for Admin & Team) */}
       {tab === 'inventory' && (
         <div className="space-y-4">
-          {isAdmin && demoItems.length > 0 && (
+          {demoItems.length > 0 && (
             <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <p className="text-sm font-bold text-amber-950">
@@ -1564,7 +1431,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 >
                   إضافة أول قطعة
                 </button>
-                {isAdmin && !demosPermanentlyDeleted && (
+                {!demosPermanentlyDeleted && (
                   <button
                     type="button"
                     onClick={handleSeedStarter}
@@ -1734,29 +1601,27 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                           )}
                         </button>
 
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={async () => {
-                              setBusyId(item.id);
-                              try {
-                                await deleteLostItem(item.id);
-                              } catch (err) {
-                                setAdminError(
-                                  err instanceof Error ? err.message : 'تعذر حذف القطعة.',
-                                );
-                              } finally {
-                                setBusyId(null);
-                              }
-                            }}
-                            aria-label={`حذف ${item.title}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>حذف</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setBusyId(item.id);
+                            try {
+                              await deleteLostItem(item.id);
+                            } catch (err) {
+                              setAdminError(
+                                err instanceof Error ? err.message : 'تعذر حذف القطعة.',
+                              );
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          aria-label={`حذف ${item.title}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>حذف</span>
+                        </button>
                       </div>
                     </div>
                   );
@@ -1954,30 +1819,27 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                               )}
                             </button>
 
-                            {/* STRICT RBAC: Delete button visible ONLY to Admin */}
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={async () => {
-                                  setBusyId(item.id);
-                                  try {
-                                    await deleteLostItem(item.id);
-                                  } catch (err) {
-                                    setAdminError(
-                                      err instanceof Error ? err.message : 'تعذر حذف القطعة.',
-                                    );
-                                  } finally {
-                                    setBusyId(null);
-                                  }
-                                }}
-                                aria-label={`حذف ${item.title}`}
-                                title="حذف القطعة (صلاحية المدير فقط)"
-                                className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setBusyId(item.id);
+                                try {
+                                  await deleteLostItem(item.id);
+                                } catch (err) {
+                                  setAdminError(
+                                    err instanceof Error ? err.message : 'تعذر حذف القطعة.',
+                                  );
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              aria-label={`حذف ${item.title}`}
+                              title="حذف القطعة"
+                              className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -1992,8 +1854,8 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         </div>
       )}
 
-      {/* TAB: Homepage Hero Image Settings (STRICTLY ADMIN ONLY) */}
-      {tab === 'hero' && isAdmin && (
+      {/* TAB: Homepage Hero Image Settings (Full permission for Admin & Team) */}
+      {tab === 'hero' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between gap-4">
@@ -2100,9 +1962,9 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
           >
             <div>
-              <h2 className="text-lg font-bold text-slate-900">فتح حساب لفريق العمل (صلاحية حية)</h2>
+              <h2 className="text-lg font-bold text-slate-900">فتح حساب لفريق العمل (صلاحية كاملة)</h2>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                افتح حساباً للطالب باسمه ورقم سري ليحصل على صلاحية حية كاملة لنشر المفقودات وتسليمها وإضافة وتغيير صورها، مع إمكانية مشاهدة الرقم السري أو تغييره أو إيقاف الصلاحية في أي لحظة.
+                افتح حساباً للطالب باسمه ورقم سري ليحصل على صلاحية كاملة في المنصة (نشر وتسليم القطع، إضافة وتغيير الصور، الحذف، إدارة الطلبات وصورة الواجهة)، مع إمكانية مشاهدة الرقم السري أو تغييره أو إيقاف الحساب في أي لحظة.
               </p>
             </div>
 
@@ -2639,8 +2501,8 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
           </form>
         </div>
       )}
-      {/* Confirm Permanent Deletion of Demo Items Modal (Admin only) */}
-      {confirmDeleteDemosOpen && isAdmin && (
+      {/* Confirm Permanent Deletion of Demo Items Modal */}
+      {confirmDeleteDemosOpen && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"

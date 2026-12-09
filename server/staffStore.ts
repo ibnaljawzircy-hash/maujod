@@ -222,9 +222,8 @@ export function isAdminSetupRequired(): boolean {
   return !store.adminPasswordHash;
 }
 
-export function claimInitialAdminPassword(email: string, password: string): boolean {
+export function claimInitialAdminPassword(password: string): boolean {
   if (!isAdminSetupRequired()) return false;
-  if (stripInvisibleAndQuotes(email).toLowerCase() !== getAdminEmail()) return false;
   const store = ensureStoreLoaded();
   store.adminPasswordHash = hashPassword(normalizePasswordCandidate(password));
   store.adminTokenVersion += 1;
@@ -232,10 +231,7 @@ export function claimInitialAdminPassword(email: string, password: string): bool
   return true;
 }
 
-export function verifyAdminCredentials(email: string, password: string): boolean {
-  const normalizedEmail = stripInvisibleAndQuotes(email).toLowerCase();
-  if (normalizedEmail !== getAdminEmail()) return false;
-
+export function verifyAdminCredentials(password: string): boolean {
   const envPassword = getEnvAdminPassword();
   if (envPassword.length > 0) {
     return (

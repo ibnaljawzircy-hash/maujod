@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import express from 'express';
 import {
   signAdminSessionToken,
@@ -46,35 +44,16 @@ import {
   changeAdminPassword,
   changeOwnStaffPassword,
   claimInitialAdminPassword,
-  completeStaffFirstTimePassword,
   createStaffMember,
   deleteStaffMember,
-  findStaffByPhone,
-  getAdminEmail,
   isAdminEnvPasswordConfigured,
   isAdminSetupRequired,
   listStaffMembers,
   setStaffActiveStatus,
   syncStaffMembersFromCloud,
   verifyAdminCredentials,
-  verifyStaffLogin,
   verifyStaffLoginByName,
 } from './staffStore.ts';
-
-function getFirebaseWebApiKey(): string {
-  try {
-    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { apiKey?: unknown };
-      if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
-        return parsed.apiKey.trim();
-      }
-    }
-  } catch {
-    // ignore missing config
-  }
-  return '';
-}
 
 const ITEM_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const REF_CODE_REGEX = /^MJ-[A-Z0-9]{3,10}$/;
@@ -466,12 +445,11 @@ export function createApiApp(): express.Express {
   });
 
   // ===========================================================================
-  // ADMIN & DELEGATED STAFF AUTHENTICATION
+  // ADMIN (PASSCODE ONLY) & FULL-PERMISSION TEAM AUTHENTICATION
   // ===========================================================================
   app.get('/api/auth/admin/status', (_req, res) => {
     res.json({
       ok: true,
-      adminEmail: getAdminEmail(),
       setupRequired: isAdminSetupRequired(),
       envManaged: isAdminEnvPasswordConfigured(),
     });
@@ -483,20 +461,16 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-    // If admin password is already configured (e.g. via Vercel Environment Variables
-    // or a previous setup), authenticate directly if credentials match, or instruct
-    // the client to switch immediately to the standard login screen.
     if (!isAdminSetupRequired()) {
-      if (verifyAdminCredentials(email, password)) {
+      if (verifyAdminCredentials(password)) {
         const token = signAdminSessionToken();
         const session: ManagementSession = {
           role: 'admin',
           id: 'admin',
-          name: 'مدير النظام',
-          identifier: getAdminEmail(),
+          name: 'إدارة المدرسة',
+          identifier: 'حساب الإدارة',
         };
         res.json({ ok: true, token, session });
         return;
@@ -504,26 +478,22 @@ export function createApiApp(): express.Express {
       res.status(401).json({
         ok: false,
         alreadyConfigured: true,
-        error: 'تم تفعيل كلمة سر المدير مسبقاً، والرقم السري المدخل غير صحيح.',
+        error: 'تم تفعيل الرقم السري للإدارة مسبقاً، والرقم السري المدخل غير صحيح.',
       });
       return;
     }
 
-    if (email !== getAdminEmail()) {
-      res.status(400).json({ ok: false, error: 'البريد الإلكتروني غير مطابق لبريد الإدارة المعتمد.' });
-      return;
-    }
     if (password.length < 4 || password.length > 100) {
-      res.status(400).json({ ok: false, error: 'يجب أن تتكون كلمة السر من 4 خانات على الأقل.' });
+      res.status(400).json({ ok: false, error: 'يجب أن يتكون الرقم السري من 4 خانات على الأقل.' });
       return;
     }
 
-    const claimed = claimInitialAdminPassword(email, password);
+    const claimed = claimInitialAdminPassword(password);
     if (!claimed) {
       res.status(409).json({
         ok: false,
         alreadyConfigured: true,
-        error: 'تعذر تفعيل كلمة السر، يرجى المحاولة مجدداً.',
+        error: 'تعذر تفعيل الرقم السري، يرجى المحاولة مجدداً.',
       });
       return;
     }
@@ -532,8 +502,8 @@ export function createApiApp(): express.Express {
     const session: ManagementSession = {
       role: 'admin',
       id: 'admin',
-      name: 'مدير النظام',
-      identifier: getAdminEmail(),
+      name: 'إدارة المدرسة',
+      identifier: 'حساب الإدارة',
     };
     res.json({ ok: true, token, session });
   });
@@ -547,16 +517,15 @@ export function createApiApp(): express.Express {
       res.status(409).json({
         ok: false,
         setupRequired: true,
-        error: 'يرجى تعيين كلمة سر المدير لأول مرة للمتابعة.',
+        error: 'يرجى تعيين الرقم السري للإدارة لأول مرة للمتابعة.',
       });
       return;
     }
 
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-    if (!verifyAdminCredentials(email, password)) {
-      res.status(401).json({ ok: false, error: 'البريد الإلكتروني أو الرقم السري غير صحيح.' });
+    if (!verifyAdminCredentials(password)) {
+      res.status(401).json({ ok: false, error: 'الرقم السري غير صحيح.' });
       return;
     }
 
@@ -564,148 +533,13 @@ export function createApiApp(): express.Express {
     const session: ManagementSession = {
       role: 'admin',
       id: 'admin',
-      name: 'مدير النظام',
-      identifier: getAdminEmail(),
+      name: 'إدارة المدرسة',
+      identifier: 'حساب الإدارة',
     };
     res.json({ ok: true, token, session });
   });
 
-  // Exchange a verified Firebase Google Admin ID Token for a signed Express admin session token
-  app.post('/api/auth/admin/firebase-exchange', async (req, res) => {
-    if (isRateLimited(`admin_fb_exchange:${req.ip || 'unknown'}`, 30)) {
-      res.status(429).json({ ok: false, error: 'تم تجاوز عدد المحاولات مؤقتاً.' });
-      return;
-    }
-
-    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
-    if (!idToken || idToken.length > 8192) {
-      res.status(400).json({ ok: false, error: 'رمز التحقق غير صالح.' });
-      return;
-    }
-
-    const apiKey = getFirebaseWebApiKey();
-    if (!apiKey) {
-      res.status(503).json({ ok: false, error: 'إعدادات التحقق السحابي غير متوفرة حالياً.' });
-      return;
-    }
-
-    try {
-      const lookupResp = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken }),
-        },
-      );
-      if (!lookupResp.ok) {
-        res.status(401).json({ ok: false, error: 'تعذر التحقق من جلسة Google المعتمدة.' });
-        return;
-      }
-      const lookupData = (await lookupResp.json()) as {
-        users?: Array<{ email?: string; emailVerified?: boolean }>;
-      };
-      const user = lookupData.users?.[0];
-      const verifiedEmail =
-        user?.emailVerified === true && typeof user.email === 'string'
-          ? user.email.trim().toLowerCase()
-          : '';
-
-      if (!verifiedEmail || verifiedEmail !== getAdminEmail()) {
-        res.status(403).json({
-          ok: false,
-          error: 'هذا الحساب غير مخول بصلاحيات مدير النظام.',
-        });
-        return;
-      }
-
-      const token = signAdminSessionToken();
-      const session: ManagementSession = {
-        role: 'admin',
-        id: 'admin',
-        name: 'مدير النظام',
-        identifier: getAdminEmail(),
-      };
-      res.json({ ok: true, token, session });
-    } catch {
-      res.status(502).json({ ok: false, error: 'تعذر التواصل مع خدمة التحقق السحابي.' });
-    }
-  });
-
-  // Delegated Staff: check phone (fixed 966 prefix) -> first-time setup vs password login
-  app.post('/api/staff/check-phone', (req, res) => {
-    if (isRateLimited(`staff_check:${req.ip || 'unknown'}`)) {
-      res.status(429).json({ ok: false, error: 'تم تجاوز عدد المحاولات مؤقتاً.' });
-      return;
-    }
-
-    const suffix = normalizeSaudiSuffix(req.body?.digits);
-    if (!/^5[0-9]{8}$/.test(suffix)) {
-      res.status(400).json({
-        ok: false,
-        error: 'يرجى إدخال 9 أرقام تبدأ بالرقم 5 بعد مفتاح 966.',
-      });
-      return;
-    }
-
-    const fullPhone = `966${suffix}`;
-    const member = findStaffByPhone(fullPhone);
-    if (!member) {
-      res.status(404).json({
-        ok: false,
-        error: 'رقم الجوال غير مسجل ضمن فريق العمل المفوض من الإدارة.',
-      });
-      return;
-    }
-    if (!member.active) {
-      res.status(403).json({
-        ok: false,
-        error: 'تم إيقاف هذا الحساب من قبل مدير النظام.',
-      });
-      return;
-    }
-
-    res.json({
-      ok: true,
-      status: member.passwordHash === null ? 'setup_required' : 'password_required',
-    });
-  });
-
-  // Delegated Staff: first-time password choice
-  app.post('/api/staff/setup-password', (req, res) => {
-    if (isRateLimited(`staff_setup:${req.ip || 'unknown'}`)) {
-      res.status(429).json({ ok: false, error: 'تم تجاوز عدد المحاولات مؤقتاً.' });
-      return;
-    }
-
-    const suffix = normalizeSaudiSuffix(req.body?.digits);
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!/^5[0-9]{8}$/.test(suffix)) {
-      res.status(400).json({ ok: false, error: 'رقم الجوال غير صالح.' });
-      return;
-    }
-    if (password.length < 4 || password.length > 100) {
-      res.status(400).json({ ok: false, error: 'يجب أن تتكون كلمة السر من 4 خانات على الأقل.' });
-      return;
-    }
-
-    const result = completeStaffFirstTimePassword(`966${suffix}`, password);
-    if (!result.ok) {
-      res.status(400).json({ ok: false, error: result.error });
-      return;
-    }
-
-    const token = signStaffSessionToken(result.member.id, result.member.tokenVersion);
-    const session: ManagementSession = {
-      role: 'staff',
-      id: result.member.id,
-      name: result.member.name,
-      identifier: result.member.phone,
-    };
-    res.json({ ok: true, token, session });
-  });
-
-  // Delegated Staff: login with Student Name + Password (or legacy phone + password)
+  // Delegated Team: direct login with Student Name + Passcode
   app.post('/api/staff/login', (req, res) => {
     if (isRateLimited(`staff_login:${req.ip || 'unknown'}`)) {
       res.status(429).json({ ok: false, error: 'تم تجاوز عدد محاولات الدخول مؤقتاً.' });
@@ -716,34 +550,12 @@ export function createApiApp(): express.Express {
       typeof req.body?.studentName === 'string' ? req.body.studentName.trim().slice(0, 100) : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
-    if (studentName) {
-      if (studentName.length < 2 || !password) {
-        res.status(400).json({ ok: false, error: 'يرجى إدخال اسم الطالب والرقم السري.' });
-        return;
-      }
-      const result = verifyStaffLoginByName(studentName, password);
-      if (!result.ok) {
-        res.status(401).json({ ok: false, error: result.error });
-        return;
-      }
-      const token = signStaffSessionToken(result.member.id, result.member.tokenVersion);
-      const session: ManagementSession = {
-        role: 'staff',
-        id: result.member.id,
-        name: result.member.name,
-        identifier: result.member.phone || result.member.name,
-      };
-      res.json({ ok: true, token, session });
-      return;
-    }
-
-    const suffix = normalizeSaudiSuffix(req.body?.digits);
-    if (!/^5[0-9]{8}$/.test(suffix) || !password) {
+    if (studentName.length < 2 || !password) {
       res.status(400).json({ ok: false, error: 'يرجى إدخال اسم الطالب والرقم السري.' });
       return;
     }
 
-    const result = verifyStaffLogin(`966${suffix}`, password);
+    const result = verifyStaffLoginByName(studentName, password);
     if (!result.ok) {
       res.status(401).json({ ok: false, error: result.error });
       return;
@@ -754,7 +566,7 @@ export function createApiApp(): express.Express {
       role: 'staff',
       id: result.member.id,
       name: result.member.name,
-      identifier: result.member.phone || result.member.name,
+      identifier: result.member.name,
     };
     res.json({ ok: true, token, session });
   });
@@ -973,18 +785,17 @@ export function createApiApp(): express.Express {
     res.json({ ok: true, item: updated });
   });
 
-  // STRICT RBAC: Only Admin can permanently delete all demo/starter items
+  // Full operational permissions for BOTH Admin and active Team accounts
   app.delete('/api/items/demos', (req, res) => {
-    const admin = requireAdminOnly(req, res);
-    if (!admin) return;
+    const session = requireManagement(req, res);
+    if (!session) return;
     const result = deleteAllDemoItems();
     res.json({ ok: true, deletedCount: result.deletedCount });
   });
 
-  // STRICT RBAC: Only Admin can delete items (Staff cannot delete!)
   app.delete('/api/items/:id', (req, res) => {
-    const admin = requireAdminOnly(req, res);
-    if (!admin) return;
+    const session = requireManagement(req, res);
+    if (!session) return;
 
     const itemId = req.params.id;
     if (!ITEM_ID_REGEX.test(itemId)) {
@@ -1000,16 +811,15 @@ export function createApiApp(): express.Express {
   });
 
   app.post('/api/items/seed', (req, res) => {
-    const admin = requireAdminOnly(req, res);
-    if (!admin) return;
-    const seeded = seedServerStarterItems('إدارة المدرسة');
+    const session = requireManagement(req, res);
+    if (!session) return;
+    const seeded = seedServerStarterItems(session.role === 'admin' ? 'إدارة المدرسة' : session.name);
     res.json({ ok: true, items: seeded });
   });
 
-  // STRICT RBAC: Only Admin can change or restore the homepage hero image
   app.put('/api/admin/settings/hero-image', (req, res) => {
-    const admin = requireAdminOnly(req, res);
-    if (!admin) return;
+    const session = requireManagement(req, res);
+    if (!session) return;
 
     const reset = req.body?.reset === true;
     if (reset) {

@@ -112,7 +112,6 @@ export interface ManagementSession {
 }
 
 export interface AdminAuthStatus {
-  adminEmail: string;
   setupRequired: boolean;
   envManaged: boolean;
 }
