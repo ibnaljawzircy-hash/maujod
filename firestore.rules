@@ -278,8 +278,7 @@ service cloud.firestore {
     // 4. Public School Lost Items Catalog (Zero PII; hidden items restricted to management)
     match /lostItems/{itemId} {
       allow get: if isValidId(itemId) && (existing().hidden == false || isManagement());
-      allow list: if (resource.data.hidden == false && resource.data.status in ['available', 'claimed', 'received'])
-        || (isVerified() && isManagement());
+      allow list: if resource.data.hidden == false || (isVerified() && isManagement());
       allow create: if isVerified()
         && isValidId(itemId)
         && isValidLostItem(incoming())

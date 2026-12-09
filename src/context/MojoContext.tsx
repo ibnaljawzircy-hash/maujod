@@ -233,6 +233,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   // Cloud Firestore real-time state
   const [cloudPublicItems, setCloudPublicItems] = useState<LostItem[]>([]);
   const [cloudAdminItems, setCloudAdminItems] = useState<LostItem[]>([]);
+  const [cloudAdminLoaded, setCloudAdminLoaded] = useState(false);
   const [cloudClaims, setCloudClaims] = useState<AdminClaimRecord[]>([]);
   const [cloudStaffList, setCloudStaffList] = useState<StaffMember[]>([]);
   const [cloudStaffLoaded, setCloudStaffLoaded] = useState(false);
@@ -247,6 +248,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   const [myClaims, setMyClaims] = useState<StudentClaimSummary[]>([]);
   const [rosterStats, setRosterStats] = useState<RosterStats | null>(null);
   const [apiStaffList, setApiStaffList] = useState<StaffMember[]>([]);
+  const [apiStaffFetched, setApiStaffFetched] = useState(false);
   const [staffRevokedMessage, setStaffRevokedMessage] = useState('');
 
   const [apiHeroImageUrl, setApiHeroImageUrl] = useState<string>(HERO_IMAGE_URL);
@@ -259,6 +261,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   const visitRecordedRef = useRef(false);
   const cloudVisitSyncedRef = useRef(false);
   const syncedStaffItemsRef = useRef<Set<string>>(new Set());
+  const syncedStaffUpdatesRef = useRef<Set<string>>(new Set());
+  const syncedLocalStaffRef = useRef<Set<string>>(new Set());
 
   const isCloudAdmin = Boolean(
     firebaseUser?.emailVerified &&
@@ -353,11 +357,13 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     setApiClaims([]);
     setApiAdminItems([]);
     setCloudAdminItems([]);
+    setCloudAdminLoaded(false);
     setCloudClaims([]);
     setCloudStaffList([]);
     setCloudStaffLoaded(false);
     setRosterStats(null);
     setApiStaffList([]);
+    setApiStaffFetched(false);
     if (auth.currentUser) {
       void signOut(auth).catch(() => {
         // ignore signOut failure
@@ -385,8 +391,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         setCloudPublicItems(docs);
         setCloudPublicLoaded(true);
       },
-      () => {
-        // Keep Express fallback active if Firestore is unreachable
+      (err) => {
+        console.warn('Public Firestore items subscription failed:', err);
         setCloudPublicLoaded(true);
       },
     );
@@ -395,8 +401,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       (settings) => {
         setCloudSettings(settings);
       },
-      () => {
-        // Keep Express settings fallback active
+      (err) => {
+        console.warn('Public Firestore settings subscription failed:', err);
       },
     );
 
@@ -412,6 +418,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!firebaseAuthReady || !isCloudAdmin) {
       setCloudAdminItems([]);
+      setCloudAdminLoaded(false);
       setCloudClaims([]);
       setCloudStaffList([]);
       setCloudStaffLoaded(false);
@@ -419,15 +426,18 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
 
     const unsubAllItems = subscribeAllLostItemsForAdmin(
-      (docs) => setCloudAdminItems(docs),
-      () => {
-        // Handled cleanly; Express fallback remains visible
+      (docs) => {
+        setCloudAdminItems(docs);
+        setCloudAdminLoaded(true);
+      },
+      (err) => {
+        console.warn('Admin Firestore items subscription failed:', err);
       },
     );
     const unsubAllClaims = subscribeAllClaimsForAdmin(
       (docs) => setCloudClaims(docs),
-      () => {
-        // Handled cleanly
+      (err) => {
+        console.warn('Admin Firestore claims subscription failed:', err);
       },
     );
     const unsubStaff = subscribeStaffMembersForAdmin(
@@ -435,7 +445,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         setCloudStaffList(members);
         setCloudStaffLoaded(true);
       },
-      () => {
+      (err) => {
+        console.warn('Admin Firestore staff subscription failed:', err);
         setCloudStaffLoaded(false);
       },
     );
@@ -479,9 +490,35 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     };
   }, [firebaseAuthReady, isCloudAdmin, firebaseUser, mgmtToken]);
 
-  // Keep Express staff store synchronized with authoritative Cloud Firestore team accounts
+  // Bidirectional sync for staff accounts: backfill any local Express staff up to Cloud first, then sync Cloud down to Express
   useEffect(() => {
-    if (!isCloudAdmin || !cloudStaffLoaded || !mgmtToken) return;
+    if (!isCloudAdmin || !cloudStaffLoaded || !mgmtToken || !apiStaffFetched) return;
+
+    const cloudIds = new Set(cloudStaffList.map((m) => m.id));
+    const cloudNames = new Set(cloudStaffList.map((m) => normalizeArabicStudentName(m.name)));
+    const localOnlyStaff = apiStaffList.filter(
+      (m) =>
+        !cloudIds.has(m.id) &&
+        !cloudNames.has(normalizeArabicStudentName(m.name)) &&
+        typeof m.accessCode === 'string' &&
+        m.accessCode.trim().length >= 4 &&
+        !syncedLocalStaffRef.current.has(m.id),
+    );
+
+    if (localOnlyStaff.length > 0) {
+      for (const m of localOnlyStaff) {
+        syncedLocalStaffRef.current.add(m.id);
+        void createStaffMemberInFirestore({
+          name: m.name,
+          password: m.accessCode,
+          phone: m.phone || '',
+        }).catch(() => {
+          // Best-effort backfill of locally created staff account
+        });
+      }
+      return;
+    }
+
     let cancelled = false;
     (async () => {
       try {
@@ -517,40 +554,93 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isCloudAdmin, cloudStaffLoaded, cloudStaffList, mgmtToken]);
+  }, [isCloudAdmin, cloudStaffLoaded, cloudStaffList, mgmtToken, apiStaffFetched, apiStaffList]);
 
-  // Sync any non-demo items created by delegated Staff on Express up to Cloud Firestore once
+  // Sync any non-demo items created locally (password mode or Staff) AND newer local updates up to Cloud Firestore
   useEffect(() => {
-    if (!isCloudAdmin || !firebaseUser || !cloudPublicLoaded || apiAdminItems.length === 0) return;
+    if (!isCloudAdmin || !firebaseUser || !cloudAdminLoaded || apiAdminItems.length === 0) return;
     const cloudById = new Map(cloudAdminItems.map((i) => [i.id, i]));
-    const pendingCreate = apiAdminItems.filter(
-      (item) =>
-        !item.isDemo &&
-        !cloudById.has(item.id) &&
-        !syncedStaffItemsRef.current.has(item.id),
-    );
-    if (pendingCreate.length === 0) return;
 
-    for (const item of pendingCreate) {
-      syncedStaffItemsRef.current.add(item.id);
-      const gallery = getItemImages(item);
-      void createLostItemInFirestore({
-        id: item.id,
-        title: item.title,
-        category: item.category,
-        description: item.description,
-        foundLocation: item.foundLocation || 'داخل المدرسة',
-        foundDate: item.foundDate,
-        referenceCode: item.referenceCode,
-        imageUrl: gallery[0] ?? item.imageUrl ?? '',
-        images: gallery,
-        createdByUid: firebaseUser.uid,
-        createdByLabel: item.createdByLabel || 'فريق العمل',
-      }).catch(() => {
-        // Non-blocking best-effort backfill
-      });
+    for (const item of apiAdminItems) {
+      if (item.isDemo) continue;
+      const cloudMatch = cloudById.get(item.id);
+
+      if (!cloudMatch) {
+        if (syncedStaffItemsRef.current.has(item.id)) continue;
+        syncedStaffItemsRef.current.add(item.id);
+        const gallery = getItemImages(item);
+        void createLostItemInFirestore({
+          id: item.id,
+          title: item.title,
+          category: item.category,
+          description: item.description,
+          foundLocation: item.foundLocation || 'داخل المدرسة',
+          foundDate: item.foundDate,
+          referenceCode: item.referenceCode,
+          imageUrl: gallery[0] ?? item.imageUrl ?? '',
+          images: gallery,
+          createdByUid: firebaseUser.uid,
+          createdByLabel: item.createdByLabel || 'إدارة المدرسة',
+        })
+          .then(async () => {
+            if (item.status === 'received') {
+              await markLostItemReceivedInFirestore(
+                item.id,
+                item.handedOverTo || 'تم التسليم',
+              );
+            }
+            if (item.hidden) {
+              await updateLostItemVisibilityInFirestore(item.id, true);
+            }
+          })
+          .catch(() => {
+            // Non-blocking best-effort backfill
+          });
+        continue;
+      }
+
+      const apiUpdated = itemTimestampToIso(item.updatedAt);
+      const cloudUpdated = itemTimestampToIso(cloudMatch.updatedAt);
+      const updateKey = `${item.id}:${apiUpdated}`;
+      if (
+        !apiUpdated ||
+        (cloudUpdated && apiUpdated <= cloudUpdated) ||
+        syncedStaffUpdatesRef.current.has(updateKey)
+      ) {
+        continue;
+      }
+
+      const apiGallery = getItemImages(item);
+      const cloudGallery = getItemImages(cloudMatch);
+      const photosChanged = JSON.stringify(apiGallery) !== JSON.stringify(cloudGallery);
+      const statusBecameReceived = item.status === 'received' && cloudMatch.status !== 'received';
+      const statusReopened = item.status === 'available' && cloudMatch.status === 'received';
+      const visibilityChanged = Boolean(item.hidden) !== Boolean(cloudMatch.hidden);
+
+      if (!photosChanged && !statusBecameReceived && !statusReopened && !visibilityChanged) {
+        continue;
+      }
+
+      syncedStaffUpdatesRef.current.add(updateKey);
+      void (async () => {
+        try {
+          if (photosChanged) {
+            await updateLostItemPhotosInFirestore(item.id, apiGallery);
+          }
+          if (statusBecameReceived) {
+            await markLostItemReceivedInFirestore(item.id, item.handedOverTo || 'تم التسليم');
+          } else if (statusReopened) {
+            await reopenLostItemInFirestore(item.id);
+          }
+          if (visibilityChanged) {
+            await updateLostItemVisibilityInFirestore(item.id, Boolean(item.hidden));
+          }
+        } catch {
+          // Non-blocking best-effort update sync
+        }
+      })();
     }
-  }, [isCloudAdmin, firebaseUser, cloudPublicLoaded, cloudAdminItems, apiAdminItems]);
+  }, [isCloudAdmin, firebaseUser, cloudAdminLoaded, cloudAdminItems, apiAdminItems]);
 
   // Sync visit count to Firestore once per verified session if siteSettings/public exists
   useEffect(() => {
@@ -679,12 +769,16 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (role === 'admin') {
-          const staffResp = await fetch('/api/admin/staff', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (staffResp.ok) {
-            const staffData = (await staffResp.json()) as { staff?: StaffMember[] };
-            setApiStaffList(staffData.staff ?? []);
+          try {
+            const staffResp = await fetch('/api/admin/staff', {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (staffResp.ok) {
+              const staffData = (await staffResp.json()) as { staff?: StaffMember[] };
+              setApiStaffList(staffData.staff ?? []);
+            }
+          } finally {
+            setApiStaffFetched(true);
           }
         }
       } catch {

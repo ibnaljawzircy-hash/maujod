@@ -318,131 +318,149 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
           <div className="p-6 sm:p-8">
             {loginMode === 'admin' ? (
-              <form onSubmit={handleAdminSubmit} className="space-y-4">
-                {setupRequired && (
-                  <div className="p-3.5 bg-[#103576]/8 border border-[#103576]/20 rounded-lg text-xs text-[#103576] leading-relaxed">
-                    <strong>تفعيل كلمة سر المدير لأول مرة:</strong> أدخل الرقم السري المعتمد لحساب الإدارة{' '}
-                    <span className="font-mono" dir="ltr">
-                      {adminEmail}
-                    </span>{' '}
-                    لتفعيله وحفظه بشكل مشفر على الخادم.
-                  </div>
-                )}
-
-                <div>
-                  <label
-                    htmlFor="admin-email-input"
-                    className="block text-sm font-medium text-slate-700 mb-1.5"
+              <div className="space-y-5">
+                {/* Primary Cloud Admin Sign-In (Permanent Firestore Persistence) */}
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={authBusy}
+                    onClick={() => void handleGoogleAdminSignIn()}
+                    className="w-full inline-flex items-center justify-center gap-2.5 py-3 px-5 text-sm font-semibold text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                   >
-                    البريد الإلكتروني للإدارة
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="admin-email-input"
-                      type="email"
-                      dir="ltr"
-                      required
-                      value={adminEmail}
-                      onChange={(e) => setAdminEmail(e.target.value)}
-                      className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                    />
-                  </div>
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>
+                      {authBusy
+                        ? 'جارٍ الدخول...'
+                        : 'الدخول بحساب Google المعتمد (حفظ سحابي دائم)'}
+                    </span>
+                  </button>
+                  <p className="text-[11px] text-slate-600 text-center leading-relaxed">
+                    الخيار الموصى به لحساب الإدارة (
+                    <span className="font-mono text-[#103576]" dir="ltr">
+                      ibnaljawzircy@gmail.com
+                    </span>
+                    ) — يحفظ جميع القطع والصور وحسابات الفريق دائماً في قاعدة البيانات السحابية ولا تُحذف عند التحديث.
+                  </p>
                 </div>
-
-                <div>
-                  <label
-                    htmlFor="admin-pass-input"
-                    className="block text-sm font-medium text-slate-700 mb-1.5"
-                  >
-                    {setupRequired ? 'الرقم السري للمدير (تعيين لأول مرة)' : 'الرقم السري'}
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="admin-pass-input"
-                      type={showAdminPass ? 'text' : 'password'}
-                      dir="ltr"
-                      autoComplete="current-password"
-                      required
-                      minLength={4}
-                      maxLength={100}
-                      placeholder="••••••••"
-                      value={adminPass}
-                      onChange={(e) => setAdminPass(e.target.value)}
-                      className="w-full pr-10 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminPass((prev) => !prev)}
-                      aria-label={showAdminPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                    >
-                      {showAdminPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {setupRequired && (
-                  <div>
-                    <label
-                      htmlFor="admin-pass-confirm"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      تأكيد الرقم السري
-                    </label>
-                    <input
-                      id="admin-pass-confirm"
-                      type="password"
-                      dir="ltr"
-                      required
-                      minLength={4}
-                      maxLength={100}
-                      placeholder="••••••••"
-                      value={adminPassConfirm}
-                      onChange={(e) => setAdminPassConfirm(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                    />
-                  </div>
-                )}
 
                 {authError && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
                     {authError}
                   </p>
                 )}
-
-                <button
-                  type="submit"
-                  disabled={authBusy || adminAuthStatus === null}
-                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
-                >
-                  {authBusy || adminAuthStatus === null
-                    ? 'جارٍ التحقق...'
-                    : setupRequired
-                      ? 'تفعيل كلمة السر والدخول للوحة الإدارة'
-                      : 'دخول لوحة الإدارة'}
-                </button>
 
                 <div className="relative py-1">
                   <div className="absolute inset-0 flex items-center" aria-hidden="true">
                     <div className="w-full border-t border-slate-200" />
                   </div>
                   <div className="relative flex justify-center text-xs">
-                    <span className="bg-white px-2.5 text-slate-400">أو</span>
+                    <span className="bg-white px-2.5 text-slate-500">
+                      أو الدخول بكلمة السر (حفظ مؤقت فقط)
+                    </span>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={authBusy}
-                  onClick={() => void handleGoogleAdminSignIn()}
-                  className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 px-4 text-sm font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 text-[#103576] shrink-0" />
-                  <span>الدخول بحساب Google المعتمد (حفظ سحابي دائم)</span>
-                </button>
-              </form>
+                <form onSubmit={handleAdminSubmit} className="space-y-4">
+                  {setupRequired && (
+                    <div className="p-3.5 bg-[#103576]/8 border border-[#103576]/20 rounded-lg text-xs text-[#103576] leading-relaxed">
+                      <strong>تفعيل كلمة سر المدير لأول مرة:</strong> أدخل الرقم السري المعتمد لحساب الإدارة{' '}
+                      <span className="font-mono" dir="ltr">
+                        {adminEmail}
+                      </span>{' '}
+                      لتفعيله وحفظه بشكل مشفر على الخادم.
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="admin-email-input"
+                      className="block text-sm font-medium text-slate-700 mb-1.5"
+                    >
+                      البريد الإلكتروني للإدارة
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="admin-email-input"
+                        type="email"
+                        dir="ltr"
+                        required
+                        value={adminEmail}
+                        onChange={(e) => setAdminEmail(e.target.value)}
+                        className="w-full pr-10 pl-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="admin-pass-input"
+                      className="block text-sm font-medium text-slate-700 mb-1.5"
+                    >
+                      {setupRequired ? 'الرقم السري للمدير (تعيين لأول مرة)' : 'الرقم السري'}
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="admin-pass-input"
+                        type={showAdminPass ? 'text' : 'password'}
+                        dir="ltr"
+                        autoComplete="current-password"
+                        required
+                        minLength={4}
+                        maxLength={100}
+                        placeholder="••••••••"
+                        value={adminPass}
+                        onChange={(e) => setAdminPass(e.target.value)}
+                        className="w-full pr-10 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPass((prev) => !prev)}
+                        aria-label={showAdminPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        {showAdminPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {setupRequired && (
+                    <div>
+                      <label
+                        htmlFor="admin-pass-confirm"
+                        className="block text-sm font-medium text-slate-700 mb-1.5"
+                      >
+                        تأكيد الرقم السري
+                      </label>
+                      <input
+                        id="admin-pass-confirm"
+                        type="password"
+                        dir="ltr"
+                        required
+                        minLength={4}
+                        maxLength={100}
+                        placeholder="••••••••"
+                        value={adminPassConfirm}
+                        onChange={(e) => setAdminPassConfirm(e.target.value)}
+                        className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={authBusy || adminAuthStatus === null}
+                    className="w-full py-2.5 px-5 text-sm font-medium text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {authBusy || adminAuthStatus === null
+                      ? 'جارٍ التحقق...'
+                      : setupRequired
+                        ? 'تفعيل كلمة السر والدخول المؤقت'
+                        : 'دخول مؤقت بكلمة السر'}
+                  </button>
+                </form>
+              </div>
             ) : (
               <form onSubmit={handleStaffNameLogin} className="space-y-4">
                 <p className="text-xs text-slate-600 leading-relaxed">
@@ -952,21 +970,26 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         </div>
       </div>
 
-      {/* Actionable Cloud Link Prompt (shown only for Admin when not yet linked to Google Cloud Auth) */}
+      {/* Actionable Cloud Link Warning (shown when Admin is in temporary password-only mode) */}
       {isAdmin && !isCloudAdmin && (
-        <div className="bg-[#103576]/6 border border-[#103576]/20 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-xs sm:text-sm text-slate-800 leading-relaxed">
-            لحفظ القطع المفقودة وصورة الواجهة بشكل دائم في قاعدة البيانات السحابية عبر جميع الأجهزة، اربط جلسة الإدارة بحساب Google المعتمد (
-            <span className="font-mono text-[#103576]" dir="ltr">
-              ibnaljawzircy@gmail.com
-            </span>
-            ).
-          </p>
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-xs sm:text-sm font-bold text-amber-950">
+              تنبيه: أنت تعمل الآن بوضع الحفظ المؤقت (غير مرتبط بقاعدة البيانات السحابية)
+            </p>
+            <p className="text-xs text-amber-900 leading-relaxed">
+              أي قطع أو صور أو حسابات فريق تضيفها قبل ربط حساب Google (
+              <span className="font-mono font-semibold" dir="ltr">
+                ibnaljawzircy@gmail.com
+              </span>
+              ) تُحفظ مؤقتاً فقط وقد تُمسح عند تحديث المنصة. اضغط الربط الآن لترحيل البيانات الحالية وحفظ كل جديد بشكل دائم.
+            </p>
+          </div>
           <button
             type="button"
             disabled={cloudConnectBusy}
             onClick={() => void handleConnectCloudAdmin()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4" />
             <span>{cloudConnectBusy ? 'جارٍ الربط...' : 'ربط حساب Google الآن'}</span>

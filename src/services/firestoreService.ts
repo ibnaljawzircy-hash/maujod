@@ -166,7 +166,6 @@ export function subscribePublicLostItems(
   const q = query(
     collection(db, path),
     where('hidden', '==', false),
-    where('status', 'in', ['available', 'claimed', 'received']),
     limit(100),
   );
   return onSnapshot(
