@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import {
   signAdminSessionToken,
@@ -51,9 +53,26 @@ import {
   isAdminSetupRequired,
   listStaffMembers,
   setStaffActiveStatus,
+  syncStaffMembersFromCloud,
   verifyAdminCredentials,
   verifyStaffLogin,
+  verifyStaffLoginByName,
 } from './staffStore.ts';
+
+function getFirebaseWebApiKey(): string {
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { apiKey?: unknown };
+      if (typeof parsed.apiKey === 'string' && parsed.apiKey.trim()) {
+        return parsed.apiKey.trim();
+      }
+    }
+  } catch {
+    // ignore missing config
+  }
+  return '';
+}
 
 const ITEM_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
 const REF_CODE_REGEX = /^MJ-[A-Z0-9]{3,10}$/;
@@ -461,6 +480,68 @@ export function createApiApp(): express.Express {
     res.json({ ok: true, token, session });
   });
 
+  // Exchange a verified Firebase Google Admin ID Token for a signed Express admin session token
+  app.post('/api/auth/admin/firebase-exchange', async (req, res) => {
+    if (isRateLimited(`admin_fb_exchange:${req.ip || 'unknown'}`, 30)) {
+      res.status(429).json({ ok: false, error: 'تم تجاوز عدد المحاولات مؤقتاً.' });
+      return;
+    }
+
+    const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    if (!idToken || idToken.length > 8192) {
+      res.status(400).json({ ok: false, error: 'رمز التحقق غير صالح.' });
+      return;
+    }
+
+    const apiKey = getFirebaseWebApiKey();
+    if (!apiKey) {
+      res.status(503).json({ ok: false, error: 'إعدادات التحقق السحابي غير متوفرة حالياً.' });
+      return;
+    }
+
+    try {
+      const lookupResp = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        },
+      );
+      if (!lookupResp.ok) {
+        res.status(401).json({ ok: false, error: 'تعذر التحقق من جلسة Google المعتمدة.' });
+        return;
+      }
+      const lookupData = (await lookupResp.json()) as {
+        users?: Array<{ email?: string; emailVerified?: boolean }>;
+      };
+      const user = lookupData.users?.[0];
+      const verifiedEmail =
+        user?.emailVerified === true && typeof user.email === 'string'
+          ? user.email.trim().toLowerCase()
+          : '';
+
+      if (!verifiedEmail || verifiedEmail !== getAdminEmail()) {
+        res.status(403).json({
+          ok: false,
+          error: 'هذا الحساب غير مخول بصلاحيات مدير النظام.',
+        });
+        return;
+      }
+
+      const token = signAdminSessionToken();
+      const session: ManagementSession = {
+        role: 'admin',
+        id: 'admin',
+        name: 'مدير النظام',
+        identifier: getAdminEmail(),
+      };
+      res.json({ ok: true, token, session });
+    } catch {
+      res.status(502).json({ ok: false, error: 'تعذر التواصل مع خدمة التحقق السحابي.' });
+    }
+  });
+
   // Delegated Staff: check phone (fixed 966 prefix) -> first-time setup vs password login
   app.post('/api/staff/check-phone', (req, res) => {
     if (isRateLimited(`staff_check:${req.ip || 'unknown'}`)) {
@@ -534,17 +615,41 @@ export function createApiApp(): express.Express {
     res.json({ ok: true, token, session });
   });
 
-  // Delegated Staff: normal login with phone + password
+  // Delegated Staff: login with Student Name + Password (or legacy phone + password)
   app.post('/api/staff/login', (req, res) => {
     if (isRateLimited(`staff_login:${req.ip || 'unknown'}`)) {
       res.status(429).json({ ok: false, error: 'تم تجاوز عدد محاولات الدخول مؤقتاً.' });
       return;
     }
 
-    const suffix = normalizeSaudiSuffix(req.body?.digits);
+    const studentName =
+      typeof req.body?.studentName === 'string' ? req.body.studentName.trim().slice(0, 100) : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (studentName) {
+      if (studentName.length < 2 || !password) {
+        res.status(400).json({ ok: false, error: 'يرجى إدخال اسم الطالب والرقم السري.' });
+        return;
+      }
+      const result = verifyStaffLoginByName(studentName, password);
+      if (!result.ok) {
+        res.status(401).json({ ok: false, error: result.error });
+        return;
+      }
+      const token = signStaffSessionToken(result.member.id, result.member.tokenVersion);
+      const session: ManagementSession = {
+        role: 'staff',
+        id: result.member.id,
+        name: result.member.name,
+        identifier: result.member.phone || result.member.name,
+      };
+      res.json({ ok: true, token, session });
+      return;
+    }
+
+    const suffix = normalizeSaudiSuffix(req.body?.digits);
     if (!/^5[0-9]{8}$/.test(suffix) || !password) {
-      res.status(400).json({ ok: false, error: 'يرجى إدخال رقم الجوال والرقم السري.' });
+      res.status(400).json({ ok: false, error: 'يرجى إدخال اسم الطالب والرقم السري.' });
       return;
     }
 
@@ -559,7 +664,7 @@ export function createApiApp(): express.Express {
       role: 'staff',
       id: result.member.id,
       name: result.member.name,
-      identifier: result.member.phone,
+      identifier: result.member.phone || result.member.name,
     };
     res.json({ ok: true, token, session });
   });
@@ -856,40 +961,60 @@ export function createApiApp(): express.Express {
     const admin = requireAdminOnly(req, res);
     if (!admin) return;
 
+    const id = typeof req.body?.id === 'string' ? req.body.id.trim() : undefined;
     const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 100) : '';
-    const suffix = normalizeSaudiSuffix(req.body?.digits);
-    const initialPassword =
-      typeof req.body?.initialPassword === 'string' ? req.body.initialPassword.trim() : '';
+    const password =
+      typeof req.body?.password === 'string'
+        ? req.body.password.trim()
+        : typeof req.body?.initialPassword === 'string'
+          ? req.body.initialPassword.trim()
+          : '';
+    const rawDigits = typeof req.body?.digits === 'string' ? req.body.digits.trim() : '';
+    const suffix = rawDigits ? normalizeSaudiSuffix(rawDigits) : '';
 
     if (name.length < 2) {
-      res.status(400).json({ ok: false, error: 'يرجى إدخال اسم عضو فريق العمل.' });
+      res.status(400).json({ ok: false, error: 'يرجى إدخال اسم الطالب (حرفين على الأقل).' });
       return;
     }
-    if (!/^5[0-9]{8}$/.test(suffix)) {
+    if (password.length < 4 || password.length > 100) {
       res.status(400).json({
         ok: false,
-        error: 'يرجى إدخال 9 أرقام تبدأ بالرقم 5 بعد مفتاح 966.',
+        error: 'يرجى إدخال رقم سري يتكون من 4 خانات على الأقل.',
       });
       return;
     }
-    if (initialPassword && (initialPassword.length < 4 || initialPassword.length > 100)) {
+    if (rawDigits && !/^5[0-9]{8}$/.test(suffix)) {
       res.status(400).json({
         ok: false,
-        error: 'يجب أن تكون كلمة السر الأولية 4 خانات على الأقل، أو اتركها فارغة ليختارها المستخدم بنفسه.',
+        error: 'رقم الجوال الاختياري غير صالح (أدخل 9 أرقام تبدأ بـ 5 أو اتركه فارغاً).',
       });
       return;
     }
 
     const created = createStaffMember({
+      id,
       name,
-      phone: `966${suffix}`,
-      initialPassword: initialPassword || undefined,
+      password,
+      phone: suffix ? `966${suffix}` : '',
     });
     if (!created.ok) {
       res.status(409).json({ ok: false, error: created.error });
       return;
     }
     res.status(201).json({ ok: true, member: created.member });
+  });
+
+  app.post('/api/admin/staff/sync', (req, res) => {
+    const admin = requireAdminOnly(req, res);
+    if (!admin) return;
+
+    const members = Array.isArray(req.body?.members) ? req.body.members : null;
+    if (!members || members.length > 100) {
+      res.status(400).json({ ok: false, error: 'قائمة فريق العمل غير صالحة.' });
+      return;
+    }
+    const synced = syncStaffMembersFromCloud(members);
+    res.json({ ok: true, staff: synced });
   });
 
   app.patch('/api/admin/staff/:id/status', (req, res) => {

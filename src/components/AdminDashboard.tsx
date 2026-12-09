@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Eye,
   EyeOff,
   ImagePlus,
@@ -11,11 +13,12 @@ import {
   Mail,
   MessageCircle,
   PackagePlus,
-  Phone,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
   Upload,
+  User,
   UserCheck,
   UserPlus,
   UserX,
@@ -47,14 +50,9 @@ interface AdminDashboardProps {
 
 type AdminTab = 'claims' | 'add' | 'inventory' | 'hero' | 'staff' | 'password';
 type LoginMode = 'admin' | 'staff';
-type StaffStep = 'phone' | 'setup' | 'login';
 
-function cleanSaudi9Digits(raw: string): string {
-  let cleaned = toWesternDigits(raw).replace(/\D/g, '');
-  if (cleaned.startsWith('00966')) cleaned = cleaned.slice(5);
-  else if (cleaned.startsWith('966')) cleaned = cleaned.slice(3);
-  if (cleaned.startsWith('0')) cleaned = cleaned.slice(1);
-  return cleaned.slice(0, 9);
+function generateTeamPin(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
@@ -68,9 +66,9 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     signInAdminWithGoogle,
     setupInitialAdminPassword,
     loginAdmin,
-    checkStaffPhone,
-    setupStaffPassword,
-    loginStaff,
+    loginStaffByName,
+    staffRevokedMessage,
+    clearStaffRevokedMessage,
     changeOwnPassword,
     signOutManagement,
     staffList,
@@ -104,10 +102,9 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   const [adminPassConfirm, setAdminPassConfirm] = useState('');
   const [showAdminPass, setShowAdminPass] = useState(false);
 
-  const [staffStep, setStaffStep] = useState<StaffStep>('phone');
-  const [staffDigits, setStaffDigits] = useState('');
+  const [staffStudentName, setStaffStudentName] = useState('');
   const [staffPass, setStaffPass] = useState('');
-  const [staffPassConfirm, setStaffPassConfirm] = useState('');
+  const [showStaffPass, setShowStaffPass] = useState(false);
 
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -137,8 +134,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   // Add item form state
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ItemCategory>('jackets');
-  const [foundLocation, setFoundLocation] = useState('');
-  const [foundDate, setFoundDate] = useState(getTodayIsoDate());
   const [referenceCode, setReferenceCode] = useState(generateReferenceCode());
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState(PRESET_GALLERY_IMAGES[0].url);
@@ -155,15 +150,18 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   const [directRecipientName, setDirectRecipientName] = useState('');
   const [adminError, setAdminError] = useState('');
 
-  // Staff team management (Admin only)
+  // Staff team management (Admin only — live student accounts with viewable/changeable password)
   const [newStaffName, setNewStaffName] = useState('');
-  const [newStaffDigits, setNewStaffDigits] = useState('');
-  const [newStaffInitialPass, setNewStaffInitialPass] = useState('');
+  const [newStaffPass, setNewStaffPass] = useState('');
+  const [showNewStaffPass, setShowNewStaffPass] = useState(true);
   const [addingStaff, setAddingStaff] = useState(false);
   const [staffFormMsg, setStaffFormMsg] = useState('');
   const [staffFormErr, setStaffFormErr] = useState('');
+  const [visiblePassIds, setVisiblePassIds] = useState<Record<string, boolean>>({});
+  const [copiedStaffId, setCopiedStaffId] = useState<string | null>(null);
   const [resetTarget, setResetTarget] = useState<StaffMember | null>(null);
   const [resetNewPass, setResetNewPass] = useState('');
+  const [showResetNewPass, setShowResetNewPass] = useState(true);
   const [resetErr, setResetErr] = useState('');
 
   // Own password change state
@@ -234,46 +232,25 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       }
     }
 
-    async function handleStaffPhoneCheck(e: React.FormEvent) {
+    async function handleStaffNameLogin(e: React.FormEvent) {
       e.preventDefault();
       setAuthError('');
-      if (!/^5[0-9]{8}$/.test(staffDigits)) {
-        setAuthError('يرجى إدخال 9 أرقام تبدأ بالرقم 5 بعد مفتاح 966.');
+      clearStaffRevokedMessage();
+      if (staffStudentName.trim().length < 2) {
+        setAuthError('يرجى إدخال اسم الطالب المسجل من قبل الإدارة.');
+        return;
+      }
+      if (!staffPass.trim()) {
+        setAuthError('يرجى إدخال الرقم السري.');
         return;
       }
       setAuthBusy(true);
       try {
-        const status = await checkStaffPhone(staffDigits);
-        setStaffStep(status === 'setup_required' ? 'setup' : 'login');
+        await loginStaffByName(staffStudentName.trim(), staffPass);
+        setStaffStudentName('');
         setStaffPass('');
-        setStaffPassConfirm('');
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'تعذر التحقق من رقم الجوال.');
-      } finally {
-        setAuthBusy(false);
-      }
-    }
-
-    async function handleStaffAuthSubmit(e: React.FormEvent) {
-      e.preventDefault();
-      setAuthError('');
-      if (staffStep === 'setup' && staffPass !== staffPassConfirm) {
-        setAuthError('كلمتا السر غير متطابقتين.');
-        return;
-      }
-      setAuthBusy(true);
-      try {
-        if (staffStep === 'setup') {
-          await setupStaffPassword(staffDigits, staffPass);
-        } else {
-          await loginStaff(staffDigits, staffPass);
-        }
-        setStaffDigits('');
-        setStaffPass('');
-        setStaffPassConfirm('');
-        setStaffStep('phone');
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
+        setAuthError(err instanceof Error ? err.message : 'اسم الطالب أو الرقم السري غير صحيح.');
       } finally {
         setAuthBusy(false);
       }
@@ -291,7 +268,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               مدرسة ابن الجوزي للموهوبين · إدارة المفقودات وفريق العمل
             </p>
 
-            {/* Segmented switch: Admin vs Delegated Staff */}
+            {/* Segmented switch: Admin vs Delegated Student Team */}
             <div className="pt-3 flex justify-center">
               <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
@@ -299,6 +276,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   onClick={() => {
                     setLoginMode('admin');
                     setAuthError('');
+                    clearStaffRevokedMessage();
                   }}
                   className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                     loginMode === 'admin'
@@ -312,7 +290,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   type="button"
                   onClick={() => {
                     setLoginMode('staff');
-                    setStaffStep('phone');
                     setAuthError('');
                   }}
                   className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
@@ -454,122 +431,72 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   <span>الدخول بحساب Google المعتمد (حفظ سحابي دائم)</span>
                 </button>
               </form>
-            ) : staffStep === 'phone' ? (
-              <form onSubmit={handleStaffPhoneCheck} className="space-y-4">
+            ) : (
+              <form onSubmit={handleStaffNameLogin} className="space-y-4">
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  أدخل رقم جوالك المسجل من قبل المدير ضمن فريق العمل. عند الدخول لأول مرة سيُطلب منك اختيار كلمة السر الخاصة بك.
+                  أدخل <strong>اسم الطالب</strong> و<strong>الرقم السري</strong> المعتمد من إدارة المدرسة للدخول بصلاحية فريق العمل الحية.
                 </p>
+
+                {staffRevokedMessage && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                    {staffRevokedMessage}
+                  </p>
+                )}
 
                 <div>
                   <label
-                    htmlFor="staff-phone-input"
+                    htmlFor="staff-name-input"
                     className="block text-sm font-medium text-slate-700 mb-1.5"
                   >
-                    رقم جوال عضو فريق العمل
+                    اسم الطالب
                   </label>
-                  <div
-                    dir="ltr"
-                    className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#103576]/25 focus-within:border-[#103576]"
-                  >
-                    <span className="inline-flex items-center gap-1.5 px-3.5 bg-slate-100 border-r border-slate-300 text-sm font-mono font-semibold text-slate-700 select-none shrink-0">
-                      <Phone className="w-3.5 h-3.5 text-slate-500" />
-                      <span>966</span>
-                    </span>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="staff-phone-input"
-                      type="tel"
-                      inputMode="numeric"
+                      id="staff-name-input"
+                      type="text"
                       required
-                      maxLength={9}
-                      placeholder="5XXXXXXXX"
-                      value={staffDigits}
-                      onChange={(e) => setStaffDigits(cleanSaudi9Digits(e.target.value))}
-                      className="flex-1 px-3.5 py-2.5 text-sm font-mono tabular-nums text-left text-slate-900 focus:outline-none"
+                      minLength={2}
+                      maxLength={100}
+                      placeholder="مثال: أحمد الغامدي"
+                      value={staffStudentName}
+                      onChange={(e) => setStaffStudentName(e.target.value)}
+                      className="w-full pr-10 pl-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
                   </div>
                 </div>
-
-                {authError && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
-                    {authError}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={authBusy || staffDigits.length < 9}
-                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  {authBusy ? 'جارٍ التحقق...' : 'متابعة'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleStaffAuthSubmit} className="space-y-4">
-                <div className="flex items-center justify-between text-xs bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5">
-                  <span className="font-mono tabular-nums text-slate-700" dir="ltr">
-                    966{staffDigits}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStaffStep('phone');
-                      setAuthError('');
-                    }}
-                    className="text-[#103576] hover:underline font-medium cursor-pointer"
-                  >
-                    تغيير الرقم
-                  </button>
-                </div>
-
-                {staffStep === 'setup' && (
-                  <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5 leading-relaxed">
-                    هذا دخولك الأول لحساب فريق العمل. يرجى اختيار كلمة السر الخاصة بك الآن، ويمكنك تغييرها لاحقاً من داخل لوحتك.
-                  </p>
-                )}
 
                 <div>
                   <label
                     htmlFor="staff-pass-input"
                     className="block text-sm font-medium text-slate-700 mb-1.5"
                   >
-                    {staffStep === 'setup' ? 'اختر كلمة السر الخاصة بك' : 'كلمة السر'}
+                    الرقم السري
                   </label>
-                  <input
-                    id="staff-pass-input"
-                    type="password"
-                    dir="ltr"
-                    required
-                    minLength={4}
-                    maxLength={100}
-                    placeholder="••••••••"
-                    value={staffPass}
-                    onChange={(e) => setStaffPass(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                  />
-                </div>
-
-                {staffStep === 'setup' && (
-                  <div>
-                    <label
-                      htmlFor="staff-pass-confirm"
-                      className="block text-sm font-medium text-slate-700 mb-1.5"
-                    >
-                      تأكيد كلمة السر
-                    </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="staff-pass-confirm"
-                      type="password"
+                      id="staff-pass-input"
+                      type={showStaffPass ? 'text' : 'password'}
                       dir="ltr"
                       required
                       minLength={4}
                       maxLength={100}
-                      placeholder="••••••••"
-                      value={staffPassConfirm}
-                      onChange={(e) => setStaffPassConfirm(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                      placeholder="••••••"
+                      value={staffPass}
+                      onChange={(e) => setStaffPass(e.target.value)}
+                      className="w-full pr-10 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowStaffPass((prev) => !prev)}
+                      aria-label={showStaffPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showStaffPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
-                )}
+                </div>
 
                 {authError && (
                   <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
@@ -579,14 +506,10 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
 
                 <button
                   type="submit"
-                  disabled={authBusy}
-                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  disabled={authBusy || staffStudentName.trim().length < 2 || staffPass.length < 4}
+                  className="w-full py-3 px-5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
                 >
-                  {authBusy
-                    ? 'جارٍ الحفظ والدخول...'
-                    : staffStep === 'setup'
-                      ? 'حفظ كلمة السر والدخول'
-                      : 'دخول فريق العمل'}
+                  {authBusy ? 'جارٍ التحقق والدخول...' : 'دخول فريق العمل'}
                 </button>
               </form>
             )}
@@ -689,23 +612,32 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     e.preventDefault();
     setFormError('');
     setJustPublishedItem(null);
+    const cleanTitle = title.trim();
+    const cleanRef = referenceCode.trim().toUpperCase();
+    const cleanDesc = description.trim();
+    if (cleanTitle.length < 2) {
+      setFormError('يرجى إدخال اسم القطعة المفقودة (حرفين على الأقل).');
+      return;
+    }
+    if (!/^MJ-[A-Z0-9]{3,10}$/.test(cleanRef)) {
+      setFormError('يرجى توليد الرقم المرجعي أو إدخاله بصيغة صحيحة (مثال: MJ-1234).');
+      return;
+    }
     setSavingItem(true);
     try {
       const created = await createLostItem({
-        title,
+        title: cleanTitle,
         category,
-        foundLocation,
-        foundDate,
-        referenceCode,
-        description,
+        foundLocation: 'داخل المدرسة',
+        foundDate: getTodayIsoDate(),
+        referenceCode: cleanRef,
+        description: cleanDesc,
         imageUrl,
       });
       setJustPublishedItem(created);
       setTitle('');
-      setFoundLocation('');
       setDescription('');
       setReferenceCode(generateReferenceCode());
-      setFoundDate(getTodayIsoDate());
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'تعذر حفظ القطعة، يرجى التحقق من البيانات.');
     } finally {
@@ -768,27 +700,29 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     e.preventDefault();
     setStaffFormErr('');
     setStaffFormMsg('');
-    if (!/^5[0-9]{8}$/.test(newStaffDigits)) {
-      setStaffFormErr('يرجى إدخال 9 أرقام تبدأ بالرقم 5 بعد مفتاح 966.');
+    const cleanName = newStaffName.trim();
+    const cleanPass = toWesternDigits(newStaffPass).trim();
+    if (cleanName.length < 2) {
+      setStaffFormErr('يرجى إدخال اسم الطالب (حرفين على الأقل).');
+      return;
+    }
+    if (cleanPass.length < 4) {
+      setStaffFormErr('يرجى إدخال رقم سري يتكون من 4 خانات على الأقل.');
       return;
     }
     setAddingStaff(true);
     try {
       await addStaffMember({
-        name: newStaffName,
-        digitsAfter966: newStaffDigits,
-        initialPassword: newStaffInitialPass.trim() || undefined,
+        name: cleanName,
+        password: cleanPass,
       });
       setStaffFormMsg(
-        newStaffInitialPass.trim()
-          ? `تمت إضافة «${newStaffName}» بنجاح بكلمة السر المحددة.`
-          : `تمت إضافة «${newStaffName}» بنجاح. يمكنه الدخول برقم جواله واختيار كلمة السر الخاصة به لأول مرة.`,
+        `تم فتح حساب «${cleanName}» وتفعيل الصلاحية الحية بنجاح. الرقم السري: ${cleanPass}`,
       );
       setNewStaffName('');
-      setNewStaffDigits('');
-      setNewStaffInitialPass('');
+      setNewStaffPass('');
     } catch (err) {
-      setStaffFormErr(err instanceof Error ? err.message : 'تعذر إضافة عضو فريق العمل.');
+      setStaffFormErr(err instanceof Error ? err.message : 'تعذر فتح حساب الطالب في فريق العمل.');
     } finally {
       setAddingStaff(false);
     }
@@ -1232,7 +1166,8 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   htmlFor="add-title"
                   className="block text-sm font-medium text-slate-700 mb-1.5"
                 >
-                  اسم القطعة المفقودة
+                  اسم القطعة المفقودة <span className="text-red-600">*</span>
+                  <span className="text-xs font-normal text-slate-400 mr-1.5">(إلزامي)</span>
                 </label>
                 <input
                   id="add-title"
@@ -1273,7 +1208,8 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   htmlFor="add-ref"
                   className="block text-sm font-medium text-slate-700 mb-1.5"
                 >
-                  الرقم المرجعي
+                  الرقم المرجعي <span className="text-red-600">*</span>
+                  <span className="text-xs font-normal text-slate-400 mr-1.5">(إلزامي)</span>
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -1288,49 +1224,12 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   <button
                     type="button"
                     onClick={() => setReferenceCode(generateReferenceCode())}
-                    className="px-3 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium text-[#103576] bg-[#103576]/8 hover:bg-[#103576]/15 border border-[#103576]/20 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    توليد
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>توليد</span>
                   </button>
                 </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="add-location"
-                  className="block text-sm font-medium text-slate-700 mb-1.5"
-                >
-                  مكان العثور في المدرسة
-                </label>
-                <input
-                  id="add-location"
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={100}
-                  placeholder="مثال: الساحة، المقصف، معمل العلوم، الصف الثالث"
-                  value={foundLocation}
-                  onChange={(e) => setFoundLocation(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="add-date"
-                  className="block text-sm font-medium text-slate-700 mb-1.5"
-                >
-                  تاريخ العثور
-                </label>
-                <input
-                  id="add-date"
-                  type="date"
-                  dir="ltr"
-                  required
-                  value={foundDate}
-                  onChange={(e) => setFoundDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                />
               </div>
 
               <div className="sm:col-span-2">
@@ -1338,17 +1237,21 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   htmlFor="add-desc"
                   className="block text-sm font-medium text-slate-700 mb-1.5"
                 >
-                  وصف القطعة
+                  مكان ووصف القطعة
+                  <span className="text-xs font-normal text-slate-400 mr-1.5">(اختياري)</span>
                 </label>
                 <textarea
                   id="add-desc"
                   rows={3}
                   maxLength={600}
-                  placeholder="اذكر اللون أو الحجم أو أي تفاصيل تساعد ولي الأمر والطالب على التعرف على القطعة."
+                  placeholder="مثال: عُثر عليها في الساحة الرئيسية — اللون كحلي أو أي تفاصيل تساعد الطالب على التعرف على القطعة..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
+                <p className="text-xs text-slate-400 mt-1.5">
+                  يُسجّل تاريخ الإعلان تلقائياً بتاريخ اليوم (<span className="font-mono tabular-nums">{getTodayIsoDate()}</span>) فور النشر.
+                </p>
               </div>
             </div>
 
@@ -1945,18 +1848,18 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         </div>
       )}
 
-      {/* TAB 4: Delegated Staff Team Management (STRICTLY ADMIN ONLY) */}
+      {/* TAB 4: Delegated Live Student Team Management (STRICTLY ADMIN ONLY) */}
       {tab === 'staff' && isAdmin && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Add Staff Form */}
+          {/* Open Live Student Team Account Form */}
           <form
             onSubmit={handleAddStaff}
             className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4"
           >
             <div>
-              <h2 className="text-lg font-bold text-slate-900">إضافة عضو لفريق العمل</h2>
+              <h2 className="text-lg font-bold text-slate-900">فتح حساب لفريق العمل (صلاحية حية)</h2>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                يُمنح عضو فريق العمل صلاحية إضافة المفقودات وتسليمها وتغيير كلمة سره، دون صلاحية حذف القطع.
+                افتح حساباً للطالب باسمه ورقم سري ليحصل على صلاحية حية لإضافة المفقودات وإخفائها وتسليمها، مع إمكانية مشاهدة الرقم السري أو تغييره أو إيقاف الصلاحية في أي لحظة.
               </p>
             </div>
 
@@ -1965,66 +1868,67 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 htmlFor="new-staff-name"
                 className="block text-sm font-medium text-slate-700 mb-1.5"
               >
-                اسم المشرف / عضو فريق العمل
+                اسم الطالب
               </label>
-              <input
-                id="new-staff-name"
-                type="text"
-                required
-                minLength={2}
-                maxLength={100}
-                placeholder="مثال: أ. محمد العتيبي"
-                value={newStaffName}
-                onChange={(e) => setNewStaffName(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="new-staff-phone"
-                className="block text-sm font-medium text-slate-700 mb-1.5"
-              >
-                رقم الجوال (لتسجيل الدخول)
-              </label>
-              <div
-                dir="ltr"
-                className="flex items-stretch rounded-lg border border-slate-300 overflow-hidden bg-white focus-within:ring-2 focus-within:ring-[#103576]/25 focus-within:border-[#103576]"
-              >
-                <span className="inline-flex items-center gap-1.5 px-3.5 bg-slate-100 border-r border-slate-300 text-sm font-mono font-semibold text-slate-700 select-none shrink-0">
-                  966
-                </span>
+              <div className="relative">
+                <User className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  id="new-staff-phone"
-                  type="tel"
-                  inputMode="numeric"
+                  id="new-staff-name"
+                  type="text"
                   required
-                  maxLength={9}
-                  placeholder="5XXXXXXXX"
-                  value={newStaffDigits}
-                  onChange={(e) => setNewStaffDigits(cleanSaudi9Digits(e.target.value))}
-                  className="flex-1 px-3.5 py-2.5 text-sm font-mono tabular-nums text-left text-slate-900 focus:outline-none"
+                  minLength={2}
+                  maxLength={100}
+                  placeholder="مثال: أحمد الغامدي"
+                  value={newStaffName}
+                  onChange={(e) => setNewStaffName(e.target.value)}
+                  className="w-full pr-10 pl-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
                 />
               </div>
             </div>
 
             <div>
-              <label
-                htmlFor="new-staff-pass"
-                className="block text-sm font-medium text-slate-700 mb-1.5"
-              >
-                كلمة سر أولية (اختياري)
-              </label>
-              <input
-                id="new-staff-pass"
-                type="password"
-                dir="ltr"
-                maxLength={100}
-                placeholder="اتركه فارغاً ليختارها المستخدم عند أول دخول"
-                value={newStaffInitialPass}
-                onChange={(e) => setNewStaffInitialPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="new-staff-pass"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  الرقم السري للحساب
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewStaffPass(generateTeamPin());
+                    setShowNewStaffPass(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#103576] hover:underline cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>توليد رقم سري</span>
+                </button>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="new-staff-pass"
+                  type={showNewStaffPass ? 'text' : 'password'}
+                  dir="ltr"
+                  required
+                  minLength={4}
+                  maxLength={100}
+                  placeholder="مثال: 482913"
+                  value={newStaffPass}
+                  onChange={(e) => setNewStaffPass(e.target.value)}
+                  className="w-full pr-10 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewStaffPass((prev) => !prev)}
+                  aria-label={showNewStaffPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showNewStaffPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {staffFormErr && (
@@ -2033,135 +1937,209 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               </p>
             )}
             {staffFormMsg && (
-              <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5">
+              <p className="text-xs text-[#103576] bg-[#103576]/8 border border-[#103576]/20 rounded-lg px-3.5 py-2.5 leading-relaxed">
                 {staffFormMsg}
               </p>
             )}
 
             <button
               type="submit"
-              disabled={addingStaff || newStaffDigits.length < 9}
+              disabled={addingStaff || newStaffName.trim().length < 2 || newStaffPass.trim().length < 4}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              <span>{addingStaff ? 'جارٍ الإضافة...' : 'إضافة عضو لفريق العمل'}</span>
+              <span>{addingStaff ? 'جارٍ فتح الحساب...' : 'فتح الحساب ومنح الصلاحية الحية'}</span>
             </button>
           </form>
 
-          {/* Staff Accounts List */}
+          {/* Live Student Team Accounts List */}
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">
-                أعضاء فريق العمل المفوضون ({staffList.length})
-              </h3>
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  حسابات فريق العمل ({staffList.length})
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  يمكن للإدارة مشاهدة الرقم السري أو تغييره أو إيقاف الصلاحية بشكل فوري.
+                </p>
+              </div>
             </div>
 
             {staffList.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-500">
-                لم يتم إضافة أعضاء لفريق العمل بعد. أضف أول عضو من النموذج الجانبي.
+                لا توجد حسابات لفريق العمل بعد. افتح أول حساب طالب من النموذج الجانبي لمنحه صلاحية حية.
               </div>
             ) : (
               <div className="divide-y divide-slate-200">
                 {staffList.map((member) => {
                   const isBusy = busyId === member.id;
+                  const passVisible = visiblePassIds[member.id] === true;
+                  const isCopied = copiedStaffId === member.id;
+
                   return (
                     <div
                       key={member.id}
-                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                      className="p-5 flex flex-col gap-4"
                     >
-                      <div className="space-y-1">
-                        <p className="text-base font-bold text-slate-900">{member.name}</p>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span className="font-mono tabular-nums text-slate-700" dir="ltr">
-                            {member.phone}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                          <span
-                            className={`font-semibold ${
-                              member.active ? 'text-[#103576]' : 'text-red-700'
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-base font-bold text-slate-900">{member.name}</p>
+                            <span aria-hidden="true" className="text-slate-300">·</span>
+                            <span
+                              className={`text-xs font-semibold ${
+                                member.active ? 'text-[#103576]' : 'text-red-700'
+                              }`}
+                            >
+                              {member.active ? 'صلاحية حية مفعّلة' : 'موقوف مؤقتاً'}
+                            </span>
+                          </div>
+
+                          {/* Admin-viewable Password Row */}
+                          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-600">
+                            <span>الرقم السري:</span>
+                            <span
+                              dir="ltr"
+                              className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-semibold text-slate-800 tracking-wider"
+                            >
+                              {member.accessCode
+                                ? passVisible
+                                  ? member.accessCode
+                                  : '••••••'
+                                : 'غير محدد'}
+                            </span>
+                            {member.accessCode && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setVisiblePassIds((prev) => ({
+                                      ...prev,
+                                      [member.id]: !prev[member.id],
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#103576] hover:bg-[#103576]/8 rounded-md transition-colors cursor-pointer"
+                                >
+                                  {passVisible ? (
+                                    <>
+                                      <EyeOff className="w-3.5 h-3.5" />
+                                      <span>إخفاء</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Eye className="w-3.5 h-3.5" />
+                                      <span>مشاهدة</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(
+                                        `اسم الطالب: ${member.name}\nالرقم السري: ${member.accessCode}`,
+                                      );
+                                      setCopiedStaffId(member.id);
+                                      window.setTimeout(() => {
+                                        setCopiedStaffId((curr) => (curr === member.id ? null : curr));
+                                      }, 2000);
+                                    } catch {
+                                      // ignore clipboard failure
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-[#103576]" />
+                                      <span className="text-[#103576]">تم النسخ</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5" />
+                                      <span>نسخ البيانات</span>
+                                    </>
+                                  )}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setAdminError('');
+                              setBusyId(member.id);
+                              try {
+                                await toggleStaffActive(member.id, !member.active);
+                              } catch (err) {
+                                setAdminError(
+                                  err instanceof Error ? err.message : 'تعذر تحديث الصلاحية.',
+                                );
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                              member.active
+                                ? 'text-amber-800 bg-amber-50 hover:bg-amber-100'
+                                : 'text-[#103576] bg-[#103576]/10 hover:bg-[#103576]/15'
                             }`}
                           >
-                            {member.active ? 'نشط' : 'موقوف'}
-                          </span>
-                          {member.needsPasswordSetup && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-amber-700">بانتظار تعيين كلمة السر أول مرة</span>
-                            </>
-                          )}
+                            {member.active ? (
+                              <>
+                                <UserX className="w-3.5 h-3.5" />
+                                <span>إيقاف الصلاحية</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="w-3.5 h-3.5" />
+                                <span>تفعيل الصلاحية</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setResetTarget(member);
+                              setResetNewPass('');
+                              setShowResetNewPass(true);
+                              setResetErr('');
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>تغيير الرقم السري</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setAdminError('');
+                              setBusyId(member.id);
+                              try {
+                                await deleteStaffMember(member.id);
+                              } catch (err) {
+                                setAdminError(
+                                  err instanceof Error ? err.message : 'تعذر حذف الحساب.',
+                                );
+                              } finally {
+                                setBusyId(null);
+                              }
+                            }}
+                            aria-label={`حذف حساب ${member.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>حذف</span>
+                          </button>
                         </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={async () => {
-                            setBusyId(member.id);
-                            try {
-                              await toggleStaffActive(member.id, !member.active);
-                            } catch (err) {
-                              setAdminError(
-                                err instanceof Error ? err.message : 'تعذر تحديث الحالة.',
-                              );
-                            } finally {
-                              setBusyId(null);
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                            member.active
-                              ? 'text-amber-800 bg-amber-50 hover:bg-amber-100'
-                              : 'text-[#103576] bg-[#103576]/10 hover:bg-[#103576]/15'
-                          }`}
-                        >
-                          {member.active ? (
-                            <>
-                              <UserX className="w-3.5 h-3.5" />
-                              <span>إيقاف</span>
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="w-3.5 h-3.5" />
-                              <span>تفعيل</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => {
-                            setResetTarget(member);
-                            setResetNewPass('');
-                            setResetErr('');
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>تغيير الرقم السري</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={async () => {
-                            setBusyId(member.id);
-                            try {
-                              await deleteStaffMember(member.id);
-                            } catch (err) {
-                              setAdminError(
-                                err instanceof Error ? err.message : 'تعذر حذف الحساب.',
-                              );
-                            } finally {
-                              setBusyId(null);
-                            }
-                          }}
-                          aria-label={`حذف حساب ${member.name}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-md transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>حذف</span>
-                        </button>
                       </div>
                     </div>
                   );
@@ -2331,33 +2309,66 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             onSubmit={handleAdminResetStaffPass}
             className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-lg"
           >
-            <h3 className="text-lg font-bold text-slate-900">تغيير الرقم السري لعضو فريق العمل</h3>
-            <p className="text-xs text-slate-600">
-              الحساب: <strong>{resetTarget.name}</strong> (
-              <span className="font-mono" dir="ltr">
-                {resetTarget.phone}
-              </span>
-              )
-            </p>
+            <h3 className="text-lg font-bold text-slate-900">تغيير الرقم السري لحساب الطالب</h3>
+            <div className="space-y-1 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3">
+              <p>
+                اسم الطالب: <strong className="text-slate-900">{resetTarget.name}</strong>
+              </p>
+              {resetTarget.accessCode && (
+                <p>
+                  الرقم السري الحالي:{' '}
+                  <strong className="font-mono text-slate-900" dir="ltr">
+                    {resetTarget.accessCode}
+                  </strong>
+                </p>
+              )}
+            </div>
+
             <div>
-              <label
-                htmlFor="admin-reset-staff-pass"
-                className="block text-sm font-medium text-slate-700 mb-1.5"
-              >
-                الرقم السري الجديد
-              </label>
-              <input
-                id="admin-reset-staff-pass"
-                type="password"
-                dir="ltr"
-                required
-                minLength={4}
-                maxLength={100}
-                placeholder="أدخل كلمة سر جديدة (4 خانات فأكثر)"
-                value={resetNewPass}
-                onChange={(e) => setResetNewPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="admin-reset-staff-pass"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  الرقم السري الجديد
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetNewPass(generateTeamPin());
+                    setShowResetNewPass(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#103576] hover:underline cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>توليد رقم سري</span>
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  id="admin-reset-staff-pass"
+                  type={showResetNewPass ? 'text' : 'password'}
+                  dir="ltr"
+                  required
+                  minLength={4}
+                  maxLength={100}
+                  placeholder="أدخل الرقم السري الجديد (4 خانات فأكثر)"
+                  value={resetNewPass}
+                  onChange={(e) => setResetNewPass(e.target.value)}
+                  className="w-full pr-3.5 pl-10 py-2.5 text-sm font-mono text-left bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetNewPass((prev) => !prev)}
+                  aria-label={showResetNewPass ? 'إخفاء الرقم السري' : 'إظهار الرقم السري'}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showResetNewPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                سيتم اعتماد الرقم السري الجديد فوراً وإيقاف أي جلسة نشطة بالرقم القديم.
+              </p>
             </div>
 
             {resetErr && (
@@ -2366,42 +2377,21 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               </p>
             )}
 
-            <div className="pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
-                disabled={busyId === resetTarget.id}
-                onClick={async () => {
-                  setBusyId(resetTarget.id);
-                  try {
-                    await resetStaffPassword(resetTarget.id, { resetToFirstLogin: true });
-                    setResetTarget(null);
-                  } catch (err) {
-                    setResetErr(err instanceof Error ? err.message : 'تعذر إعادة الضبط.');
-                  } finally {
-                    setBusyId(null);
-                  }
-                }}
-                className="text-xs font-medium text-[#103576] hover:underline cursor-pointer"
+                onClick={() => setResetTarget(null)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
               >
-                أو اجعله يختار كلمة سر عند الدخول القادم
+                إلغاء
               </button>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResetTarget(null)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={busyId === resetTarget.id}
-                  className="px-4 py-2 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg cursor-pointer"
-                >
-                  حفظ الرقم السري
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={busyId === resetTarget.id || resetNewPass.trim().length < 4}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg cursor-pointer"
+              >
+                حفظ الرقم السري الجديد
+              </button>
             </div>
           </form>
         </div>

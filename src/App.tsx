@@ -539,7 +539,11 @@ function MojoShell() {
                             <span aria-hidden="true">·</span>
                             <span>{CATEGORY_LABELS[item.category]}</span>
                             <span aria-hidden="true">·</span>
-                            <span className="truncate max-w-[150px]">{item.foundLocation}</span>
+                            <span className="truncate max-w-[150px]">
+                              {item.foundLocation === 'داخل المدرسة' && item.description
+                                ? item.description
+                                : item.foundLocation}
+                            </span>
                           </div>
 
                           <h3 className="text-base font-bold text-slate-900 leading-snug">

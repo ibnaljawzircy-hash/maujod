@@ -3,13 +3,13 @@
 ## 1. Data Invariants & Relationship Mapping
 - **Master Source of Truth**:
   - `/admins/{adminId}` and the bootstrapped verified school admin email (`ibnaljawzircy@gmail.com`) control full catalog management, permanent deletion, homepage hero settings, and staff delegation.
-  - `/staffMembers/{staffId}` stores delegated school staff (active flag + phone). Active staff can create, hide/show, and hand over `/lostItems/{itemId}`, and resolve `/claimRequests/{claimId}`, but are strictly blocked from deleting items or modifying `/siteSettings/{settingId}` or `/staffMembers/{staffId}`.
+  - `/staffMembers/{staffId}` stores delegated school team members (student name, normalizedName, admin-managed accessCode, active live toggle, tokenVersion). Strictly readable and writable ONLY by verified `isAdmin()` (never readable by non-admins or public users).
   - `/lostItems/{itemId}` stores non-PII lost item records (`hidden: false` is publicly readable; `hidden: true` is restricted to admins/active staff).
   - `/claimRequests/{claimId}` belongs to a specific `LostItem` (`itemId`) and a specific verified user (`claimantUid`). Creating a claim MUST verify via `exists()` and `get()` that the target `LostItem` exists, is visible (`hidden == false`), and is `available`, and MUST atomically transition that `LostItem` to `claimed` with `activeClaimId == claimId` verified via `getAfter()`.
   - `/siteSettings/{settingId}` (`public` doc only) stores hero image URL, permanent demo deletion flag, and aggregate visit/star-rating totals. Only `isAdmin()` can create, delete, or modify `heroImageUrl` / `demosPermanentlyDeleted`; verified users can increment `visitCount` by `+1` or add a single `1..5` star rating atomically.
   - `/users/{userId}` stores private parent mobile numbers and student info. Strictly readable/writable only by `isOwner(userId)` or `isAdmin()`.
-- **PII Isolation**:
-  - Mobile phone numbers (`phone`, `parentPhone`) exist ONLY inside `/users/{userId}`, `/staffMembers/{staffId}`, and `/claimRequests/{claimId}`. None of these collections permit public reads or blanket `isSignedIn()` reads.
+- **PII & Credential Isolation**:
+  - Mobile phone numbers (`phone`, `parentPhone`) and team `accessCode` values exist ONLY inside `/users/{userId}`, `/staffMembers/{staffId}`, and `/claimRequests/{claimId}`. None of these collections permit public reads or blanket `isSignedIn()` reads, and `/staffMembers/{staffId}` is strictly `isAdmin()`-only.
 - **Terminal State Locking**:
   - Once a `LostItem` or `ClaimRequest` reaches `status == 'received'` (تم الاستلام), non-management updates are strictly blocked; only `isAdmin()` or `isActiveStaff()` may override.
 - **Temporal Integrity**:

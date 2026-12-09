@@ -16,10 +16,13 @@ import {
 import { auth, googleProvider } from '../firebase';
 import {
   createLostItemInFirestore,
+  createStaffMemberInFirestore,
   deleteAllDemoItemsInFirestore,
   deleteLostItemInFirestore,
+  deleteStaffMemberInFirestore,
   incrementCloudVisitIfSignedIn,
   markLostItemReceivedInFirestore,
+  normalizeArabicStudentName,
   reopenLostItemInFirestore,
   resolveClaimInFirestore,
   saveHeroImageInFirestore,
@@ -29,7 +32,10 @@ import {
   subscribeAllLostItemsForAdmin,
   subscribePublicLostItems,
   subscribePublicSiteSettings,
+  subscribeStaffMembersForAdmin,
   updateLostItemVisibilityInFirestore,
+  updateStaffActiveInFirestore,
+  updateStaffPasswordInFirestore,
   type CloudSiteSettings,
 } from '../services/firestoreService';
 import {
@@ -78,6 +84,9 @@ interface MojoContextValue {
   checkStaffPhone: (digitsAfter966: string) => Promise<'setup_required' | 'password_required'>;
   setupStaffPassword: (digitsAfter966: string, password: string) => Promise<void>;
   loginStaff: (digitsAfter966: string, password: string) => Promise<void>;
+  loginStaffByName: (studentName: string, password: string) => Promise<void>;
+  staffRevokedMessage: string;
+  clearStaffRevokedMessage: () => void;
   changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   signOutManagement: () => void;
 
@@ -85,8 +94,8 @@ interface MojoContextValue {
   staffList: StaffMember[];
   addStaffMember: (input: {
     name: string;
-    digitsAfter966: string;
-    initialPassword?: string;
+    password: string;
+    digitsAfter966?: string;
   }) => Promise<void>;
   toggleStaffActive: (id: string, active: boolean) => Promise<void>;
   resetStaffPassword: (
@@ -162,17 +171,20 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   const [cloudPublicItems, setCloudPublicItems] = useState<LostItem[]>([]);
   const [cloudAdminItems, setCloudAdminItems] = useState<LostItem[]>([]);
   const [cloudClaims, setCloudClaims] = useState<AdminClaimRecord[]>([]);
+  const [cloudStaffList, setCloudStaffList] = useState<StaffMember[]>([]);
+  const [cloudStaffLoaded, setCloudStaffLoaded] = useState(false);
   const [cloudSettings, setCloudSettings] = useState<CloudSiteSettings | null>(null);
   const [cloudPublicLoaded, setCloudPublicLoaded] = useState(false);
 
-  // Express API fallback state (used before first cloud publish or for phone-only staff/parents)
+  // Express API fallback state (used before first cloud publish or for student team/parents)
   const [apiItems, setApiItems] = useState<LostItem[]>([]);
   const [apiAdminItems, setApiAdminItems] = useState<LostItem[]>([]);
   const [apiClaims, setApiClaims] = useState<AdminClaimRecord[]>([]);
   const [apiLoading, setApiLoading] = useState(true);
   const [myClaims, setMyClaims] = useState<StudentClaimSummary[]>([]);
   const [rosterStats, setRosterStats] = useState<RosterStats | null>(null);
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [apiStaffList, setApiStaffList] = useState<StaffMember[]>([]);
+  const [staffRevokedMessage, setStaffRevokedMessage] = useState('');
 
   const [apiHeroImageUrl, setApiHeroImageUrl] = useState<string>(HERO_IMAGE_URL);
   const [apiDemosDeleted, setApiDemosDeleted] = useState<boolean>(false);
@@ -248,6 +260,13 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       ? computeAvg(cloudSettings.ratingSum, cloudSettings.ratingCount)
       : apiRatingAverage;
 
+  const staffList = useMemo(() => {
+    if (isCloudAdmin && cloudStaffLoaded) {
+      return cloudStaffList;
+    }
+    return apiStaffList;
+  }, [isCloudAdmin, cloudStaffLoaded, cloudStaffList, apiStaffList]);
+
   const clearManagementSession = useCallback(() => {
     setMgmtToken(null);
     setMgmtSessionRaw(null);
@@ -255,8 +274,10 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     setApiAdminItems([]);
     setCloudAdminItems([]);
     setCloudClaims([]);
+    setCloudStaffList([]);
+    setCloudStaffLoaded(false);
     setRosterStats(null);
-    setStaffList([]);
+    setApiStaffList([]);
     if (auth.currentUser) {
       void signOut(auth).catch(() => {
         // ignore signOut failure
@@ -306,12 +327,14 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // CLOUD FIRESTORE REAL-TIME SUBSCRIPTIONS (ADMIN INVENTORY & CLAIMS)
+  // CLOUD FIRESTORE REAL-TIME SUBSCRIPTIONS (ADMIN INVENTORY, CLAIMS & TEAM)
   // ---------------------------------------------------------------------------
   useEffect(() => {
     if (!firebaseAuthReady || !isCloudAdmin) {
       setCloudAdminItems([]);
       setCloudClaims([]);
+      setCloudStaffList([]);
+      setCloudStaffLoaded(false);
       return;
     }
 
@@ -327,12 +350,94 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         // Handled cleanly
       },
     );
+    const unsubStaff = subscribeStaffMembersForAdmin(
+      (members) => {
+        setCloudStaffList(members);
+        setCloudStaffLoaded(true);
+      },
+      () => {
+        setCloudStaffLoaded(false);
+      },
+    );
 
     return () => {
       unsubAllItems();
       unsubAllClaims();
+      unsubStaff();
     };
   }, [firebaseAuthReady, isCloudAdmin]);
+
+  // Automatically exchange verified Google Admin Firebase ID token for Express admin token
+  useEffect(() => {
+    if (!firebaseAuthReady || !isCloudAdmin || !firebaseUser || mgmtToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        if (cancelled) return;
+        const resp = await fetch('/api/auth/admin/firebase-exchange', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+        if (!resp.ok || cancelled) return;
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          token?: string;
+          session?: ManagementSession;
+        };
+        if (data.ok && data.token && data.session && !cancelled) {
+          setMgmtToken(data.token);
+          setMgmtSessionRaw(data.session);
+        }
+      } catch {
+        // Best-effort bridge for Express sync
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseAuthReady, isCloudAdmin, firebaseUser, mgmtToken]);
+
+  // Keep Express staff store synchronized with authoritative Cloud Firestore team accounts
+  useEffect(() => {
+    if (!isCloudAdmin || !cloudStaffLoaded || !mgmtToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const resp = await fetch('/api/admin/staff/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({
+            members: cloudStaffList.map((m) => ({
+              id: m.id,
+              name: m.name,
+              accessCode: m.accessCode,
+              phone: m.phone,
+              active: m.active,
+              tokenVersion: m.tokenVersion ?? 1,
+              createdAt: m.createdAt,
+              updatedAt: m.updatedAt,
+            })),
+          }),
+        });
+        if (resp.ok && !cancelled) {
+          const data = (await resp.json()) as { staff?: StaffMember[] };
+          if (Array.isArray(data.staff)) {
+            setApiStaffList(data.staff);
+          }
+        }
+      } catch {
+        // Ignore transient sync error
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudAdmin, cloudStaffLoaded, cloudStaffList, mgmtToken]);
 
   // Sync visit count to Firestore once per verified session if siteSettings/public exists
   useEffect(() => {
@@ -466,7 +571,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
           });
           if (staffResp.ok) {
             const staffData = (await staffResp.json()) as { staff?: StaffMember[] };
-            setStaffList(staffData.staff ?? []);
+            setApiStaffList(staffData.staff ?? []);
           }
         }
       } catch {
@@ -511,6 +616,29 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     if (!mgmtToken || !mgmtSessionRaw) return;
     void fetchManagementData(mgmtToken, mgmtSessionRaw.role);
   }, [mgmtToken, mgmtSessionRaw, fetchManagementData]);
+
+  // Live permission enforcement: verify active student team session every 15s
+  useEffect(() => {
+    if (!mgmtToken || mgmtSessionRaw?.role !== 'staff') return;
+    const timer = window.setInterval(async () => {
+      try {
+        const resp = await fetch('/api/mgmt/session', {
+          headers: { Authorization: `Bearer ${mgmtToken}` },
+          cache: 'no-store',
+        });
+        if (resp.status === 401) {
+          setMgmtToken(null);
+          setMgmtSessionRaw(null);
+          setStaffRevokedMessage(
+            'تم إيقاف صلاحية حساب فريق العمل أو تحديث الرقم السري من قبل الإدارة.',
+          );
+        }
+      } catch {
+        // Ignore transient network drop
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [mgmtToken, mgmtSessionRaw]);
 
   // =========================================================================
   // GOOGLE CLOUD ADMIN SIGN-IN (PERMANENT FIRESTORE ACCESS)
@@ -661,6 +789,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function loginStaff(digitsAfter966: string, password: string): Promise<void> {
+    setStaffRevokedMessage('');
     const resp = await fetch('/api/staff/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -673,7 +802,27 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       error?: string;
     }>(resp);
     if (!resp.ok || !data.ok || !data.token || !data.session) {
-      throw new Error(data.error || 'رقم الجوال أو كلمة السر غير صحيحة.');
+      throw new Error(data.error || 'بيانات الدخول غير صحيحة.');
+    }
+    setMgmtToken(data.token);
+    setMgmtSessionRaw(data.session);
+  }
+
+  async function loginStaffByName(studentName: string, password: string): Promise<void> {
+    setStaffRevokedMessage('');
+    const resp = await fetch('/api/staff/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ studentName, password }),
+    });
+    const data = await parseJsonResponse<{
+      ok?: boolean;
+      token?: string;
+      session?: ManagementSession;
+      error?: string;
+    }>(resp);
+    if (!resp.ok || !data.ok || !data.token || !data.session) {
+      throw new Error(data.error || 'اسم الطالب أو الرقم السري غير صحيح.');
     }
     setMgmtToken(data.token);
     setMgmtSessionRaw(data.session);
@@ -705,15 +854,61 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   }
 
   // =========================================================================
-  // ADMIN-ONLY STAFF MANAGEMENT
+  // ADMIN-ONLY LIVE STUDENT TEAM MANAGEMENT (CLOUD FIRESTORE + EXPRESS SYNC)
   // =========================================================================
   async function addStaffMember(input: {
     name: string;
-    digitsAfter966: string;
-    initialPassword?: string;
+    password: string;
+    digitsAfter966?: string;
   }): Promise<void> {
-    if (!mgmtToken || !isAdmin) {
-      throw new Error('لإدارة حسابات فريق العمل بالرقم السري، يرجى تسجيل الدخول ببريد الإدارة والرقم السري.');
+    if (!isAdmin) {
+      throw new Error('هذه الصلاحية مخصصة لمدير النظام فقط.');
+    }
+
+    const cleanName = sanitizeText(input.name, 100);
+    const normName = normalizeArabicStudentName(cleanName);
+    if (cleanName.length < 2) {
+      throw new Error('يرجى إدخال اسم الطالب (حرفين على الأقل).');
+    }
+    if (!input.password || input.password.trim().length < 4) {
+      throw new Error('يرجى إدخال رقم سري يتكون من 4 خانات على الأقل.');
+    }
+
+    if (isCloudAdmin) {
+      if (
+        cloudStaffList.some(
+          (m) => normalizeArabicStudentName(m.name) === normName,
+        )
+      ) {
+        throw new Error('يوجد حساب مسجل مسبقاً بنفس اسم الطالب في فريق العمل.');
+      }
+      const created = await createStaffMemberInFirestore({
+        name: cleanName,
+        password: input.password,
+        phone: input.digitsAfter966 ? `966${input.digitsAfter966}` : '',
+      });
+      if (mgmtToken) {
+        await fetch('/api/admin/staff', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({
+            id: created.id,
+            name: created.name,
+            password: created.accessCode,
+            digits: input.digitsAfter966 || '',
+          }),
+        }).catch(() => {
+          // Will also sync automatically via cloudStaffList effect
+        });
+      }
+      return;
+    }
+
+    if (!mgmtToken) {
+      throw new Error('يرجى تسجيل الدخول بحساب الإدارة أولاً.');
     }
     const resp = await fetch('/api/admin/staff', {
       method: 'POST',
@@ -722,9 +917,9 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         Authorization: `Bearer ${mgmtToken}`,
       },
       body: JSON.stringify({
-        name: input.name,
-        digits: input.digitsAfter966,
-        initialPassword: input.initialPassword || '',
+        name: cleanName,
+        password: input.password,
+        digits: input.digitsAfter966 || '',
       }),
     });
     const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
@@ -734,13 +929,31 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       throw new Error(data.error || 'انتهت الجلسة.');
     }
     if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر إضافة عضو فريق العمل.');
+      throw new Error(data.error || 'تعذر إضافة حساب الطالب لفريق العمل.');
     }
     await fetchManagementData(mgmtToken, 'admin');
   }
 
   async function toggleStaffActive(id: string, active: boolean): Promise<void> {
-    if (!mgmtToken || !isAdmin) throw new Error('هذه الصلاحية مخصصة للمدير فقط.');
+    if (!isAdmin) throw new Error('هذه الصلاحية مخصصة للمدير فقط.');
+
+    if (isCloudAdmin) {
+      const target = cloudStaffList.find((m) => m.id === id);
+      await updateStaffActiveInFirestore(id, active, target?.tokenVersion ?? 1);
+      if (mgmtToken) {
+        await fetch(`/api/admin/staff/${encodeURIComponent(id)}/status`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({ active }),
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    if (!mgmtToken) throw new Error('يرجى تسجيل الدخول بحساب الإدارة أولاً.');
     const resp = await fetch(`/api/admin/staff/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       headers: {
@@ -751,7 +964,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     });
     const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
     if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث حالة الحساب.');
+      throw new Error(data.error || 'تعذر تحديث حالة الصلاحية.');
     }
     await fetchManagementData(mgmtToken, 'admin');
   }
@@ -760,7 +973,28 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     id: string,
     opts: { newPassword?: string; resetToFirstLogin?: boolean },
   ): Promise<void> {
-    if (!mgmtToken || !isAdmin) throw new Error('هذه الصلاحية مخصصة للمدير فقط.');
+    if (!isAdmin) throw new Error('هذه الصلاحية مخصصة للمدير فقط.');
+
+    if (isCloudAdmin) {
+      if (!opts.newPassword || opts.newPassword.trim().length < 4) {
+        throw new Error('يجب أن يتكون الرقم السري الجديد من 4 خانات على الأقل.');
+      }
+      const target = cloudStaffList.find((m) => m.id === id);
+      await updateStaffPasswordInFirestore(id, opts.newPassword, target?.tokenVersion ?? 1);
+      if (mgmtToken) {
+        await fetch(`/api/admin/staff/${encodeURIComponent(id)}/password`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({ newPassword: opts.newPassword }),
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    if (!mgmtToken) throw new Error('يرجى تسجيل الدخول بحساب الإدارة أولاً.');
     const resp = await fetch(`/api/admin/staff/${encodeURIComponent(id)}/password`, {
       method: 'PATCH',
       headers: {
@@ -771,13 +1005,26 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     });
     const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
     if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث كلمة السر.');
+      throw new Error(data.error || 'تعذر تحديث الرقم السري.');
     }
     await fetchManagementData(mgmtToken, 'admin');
   }
 
   async function deleteStaffMember(id: string): Promise<void> {
-    if (!mgmtToken || !isAdmin) throw new Error('هذه الصلاحية مخصصة للمدير فقط.');
+    if (!isAdmin) throw new Error('هذه الصلاحية مخصصة للمدير فقط.');
+
+    if (isCloudAdmin) {
+      await deleteStaffMemberInFirestore(id);
+      if (mgmtToken) {
+        await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${mgmtToken}` },
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    if (!mgmtToken) throw new Error('يرجى تسجيل الدخول بحساب الإدارة أولاً.');
     const resp = await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${mgmtToken}` },
@@ -1256,6 +1503,9 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       checkStaffPhone,
       setupStaffPassword,
       loginStaff,
+      loginStaffByName,
+      staffRevokedMessage,
+      clearStaffRevokedMessage: () => setStaffRevokedMessage(''),
       changeOwnPassword,
       signOutManagement: clearManagementSession,
       staffList,
@@ -1303,6 +1553,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       adminAuthStatus,
       fetchAdminStatus,
       clearManagementSession,
+      staffRevokedMessage,
       staffList,
       phoneAuthenticated,
       items,

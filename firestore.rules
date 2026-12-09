@@ -76,11 +76,18 @@ service cloud.firestore {
     }
 
     function isValidStaffMember(data) {
-      return data.keys().hasAll(['name', 'phone', 'active', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'phone', 'active', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll([
+          'name', 'normalizedName', 'accessCode', 'phone', 'active', 'tokenVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'normalizedName', 'accessCode', 'phone', 'active', 'tokenVersion', 'createdAt', 'updatedAt'
+        ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
-        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 16 && data.phone.matches('^\\+?[0-9]{8,15}$')
+        && data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 100
+        && data.accessCode is string && data.accessCode.size() >= 4 && data.accessCode.size() <= 100
+        && data.phone is string && data.phone.size() <= 16
         && data.active is bool
+        && data.tokenVersion is int && data.tokenVersion >= 1
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -237,9 +244,9 @@ service cloud.firestore {
       allow delete: if isValidId(adminId) && isAdmin();
     }
 
-    // 3. Delegated School Staff Registry (PII Isolated: phone)
+    // 3. Delegated School Team Registry (Strictly Admin-Isolated: contains admin-managed accessCode)
     match /staffMembers/{staffId} {
-      allow get: if isValidId(staffId) && (isOwner(staffId) || isAdmin());
+      allow get: if isValidId(staffId) && isAdmin();
       allow list: if isBootstrappedAdmin() || (isVerified() && isAdmin());
       allow create: if isVerified()
         && isValidId(staffId)

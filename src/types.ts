@@ -107,7 +107,9 @@ export interface StaffMember {
   id: string;
   name: string;
   phone: string;
+  accessCode: string;
   active: boolean;
+  tokenVersion?: number;
   needsPasswordSetup: boolean;
   createdAt: string;
   updatedAt: string;

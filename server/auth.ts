@@ -133,7 +133,7 @@ export function verifyManagementToken(token: string): ManagementSession | null {
       role: 'staff',
       id: member.id,
       name: member.name,
-      identifier: member.phone,
+      identifier: member.phone || member.name,
     };
   }
 
