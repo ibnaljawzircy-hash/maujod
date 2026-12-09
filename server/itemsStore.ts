@@ -26,6 +26,7 @@ export interface ServerLostItem {
   foundDate: string;
   referenceCode: string;
   imageUrl: string;
+  images?: string[];
   status: ServerItemStatus;
   handedOverTo: string;
   createdByLabel: string;
@@ -179,7 +180,7 @@ export function findLostItemById(id: string): ServerLostItem | null {
   return ensureItemsLoaded().find((i) => i.id === id) ?? null;
 }
 
-export function createServerLostItem(input: {
+export interface ServerItemSnapshot {
   title: string;
   category: ServerItemCategory;
   description: string;
@@ -187,28 +188,121 @@ export function createServerLostItem(input: {
   foundDate: string;
   referenceCode: string;
   imageUrl: string;
+  images?: string[];
+  status?: ServerItemStatus;
+  handedOverTo?: string;
+  createdByLabel?: string;
+  isDemo?: boolean;
+  hidden?: boolean;
+  createdAt?: string;
+}
+
+function findOrHydrateItem(
+  records: ServerLostItem[],
+  id: string,
+  snapshot?: ServerItemSnapshot,
+): ServerLostItem | null {
+  const existing = records.find((i) => i.id === id);
+  if (existing) return existing;
+  if (!snapshot) return null;
+  const now = new Date().toISOString();
+  const normalizedImages =
+    Array.isArray(snapshot.images) && snapshot.images.length > 0
+      ? snapshot.images.slice(0, 4)
+      : snapshot.imageUrl
+        ? [snapshot.imageUrl]
+        : [];
+  const hydrated: ServerLostItem = {
+    id,
+    title: snapshot.title,
+    category: snapshot.category,
+    description: snapshot.description,
+    foundLocation: snapshot.foundLocation,
+    foundDate: snapshot.foundDate,
+    referenceCode: snapshot.referenceCode,
+    imageUrl: normalizedImages[0] ?? snapshot.imageUrl,
+    ...(normalizedImages.length > 0 ? { images: normalizedImages } : {}),
+    status: snapshot.status ?? 'available',
+    handedOverTo: snapshot.handedOverTo ?? '',
+    createdByLabel: snapshot.createdByLabel || 'إدارة المدرسة',
+    isDemo: snapshot.isDemo === true,
+    hidden: snapshot.hidden === true,
+    createdAt: snapshot.createdAt || now,
+    updatedAt: now,
+  };
+  records.push(hydrated);
+  return hydrated;
+}
+
+export function createServerLostItem(input: {
+  id?: string;
+  title: string;
+  category: ServerItemCategory;
+  description: string;
+  foundLocation: string;
+  foundDate: string;
+  referenceCode: string;
+  imageUrl: string;
+  images?: string[];
   createdByLabel: string;
 }): ServerLostItem {
   const records = ensureItemsLoaded();
   const now = new Date().toISOString();
+  const normalizedImages =
+    Array.isArray(input.images) && input.images.length > 0
+      ? input.images.slice(0, 4)
+      : input.imageUrl
+        ? [input.imageUrl]
+        : [];
+  const primaryUrl = normalizedImages[0] ?? input.imageUrl;
+  const targetId = input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id)
+    ? input.id
+    : `itm_${crypto.randomBytes(8).toString('hex')}`;
+
+  const existingIdx = records.findIndex((r) => r.id === targetId);
   const item: ServerLostItem = {
-    id: `itm_${crypto.randomBytes(8).toString('hex')}`,
+    id: targetId,
     title: input.title,
     category: input.category,
     description: input.description,
     foundLocation: input.foundLocation,
     foundDate: input.foundDate,
     referenceCode: input.referenceCode,
-    imageUrl: input.imageUrl,
+    imageUrl: primaryUrl,
+    ...(normalizedImages.length > 0 ? { images: normalizedImages } : {}),
     status: 'available',
     handedOverTo: '',
     createdByLabel: input.createdByLabel,
     isDemo: false,
     hidden: false,
-    createdAt: now,
+    createdAt: existingIdx >= 0 ? records[existingIdx].createdAt : now,
     updatedAt: now,
   };
-  records.push(item);
+  if (existingIdx >= 0) {
+    records[existingIdx] = item;
+  } else {
+    records.push(item);
+  }
+  persistItems(records);
+  return item;
+}
+
+export function updateServerLostItemPhotos(
+  id: string,
+  images: string[],
+  snapshot?: ServerItemSnapshot,
+): ServerLostItem | null {
+  const records = ensureItemsLoaded();
+  const item = findOrHydrateItem(records, id, snapshot);
+  if (!item) return null;
+  const cleaned = images.map((u) => u.trim()).filter(Boolean).slice(0, 4);
+  item.imageUrl = cleaned[0] ?? '';
+  if (cleaned.length > 0) {
+    item.images = cleaned;
+  } else {
+    delete item.images;
+  }
+  item.updatedAt = new Date().toISOString();
   persistItems(records);
   return item;
 }
@@ -217,9 +311,10 @@ export function updateServerLostItemStatus(
   id: string,
   status: ServerItemStatus,
   handedOverTo?: string,
+  snapshot?: ServerItemSnapshot,
 ): ServerLostItem | null {
   const records = ensureItemsLoaded();
-  const item = records.find((i) => i.id === id);
+  const item = findOrHydrateItem(records, id, snapshot);
   if (!item) return null;
   item.status = status;
   if (typeof handedOverTo === 'string') {
@@ -235,9 +330,10 @@ export function updateServerLostItemStatus(
 export function setServerLostItemVisibility(
   id: string,
   hidden: boolean,
+  snapshot?: ServerItemSnapshot,
 ): ServerLostItem | null {
   const records = ensureItemsLoaded();
-  const item = records.find((i) => i.id === id);
+  const item = findOrHydrateItem(records, id, snapshot);
   if (!item) return null;
   item.hidden = hidden;
   item.updatedAt = new Date().toISOString();

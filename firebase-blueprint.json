@@ -156,7 +156,11 @@
         "imageUrl": {
           "type": "string",
           "maxLength": 350000,
-          "description": "Asset URL or compressed data URI for item photograph"
+          "description": "Primary asset URL or compressed data URI for item photograph"
+        },
+        "images": {
+          "type": "array",
+          "description": "Optional ordered gallery of up to 4 item image URLs or compressed data URIs (each max 200000 chars)"
         },
         "status": {
           "type": "string",

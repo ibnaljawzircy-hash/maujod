@@ -11,7 +11,7 @@ import {
 import { AdminDashboard } from './components/AdminDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ItemDetailModal } from './components/ItemDetailModal';
-import { ItemImage } from './components/ItemImage';
+import { ItemPhotoGallery } from './components/ItemImage';
 import { MyClaimsView } from './components/MyClaimsView';
 import { PhoneLoginModal } from './components/PhoneLoginModal';
 import { WhatsAppShareModal } from './components/WhatsAppShareModal';
@@ -19,6 +19,7 @@ import { MojoProvider, useMojo } from './context/MojoContext';
 import {
   CATEGORY_LABELS,
   CATEGORY_LIST,
+  getItemImages,
   ITEM_STATUS_LABELS,
   type ItemCategory,
   type ItemStatus,
@@ -516,18 +517,13 @@ function MojoShell() {
                       key={item.id}
                       className="group bg-white border border-slate-200/90 rounded-xl overflow-hidden flex flex-col transition-transform duration-150 hover:-translate-y-0.5 hover:shadow-md"
                     >
-                      <button
-                        type="button"
-                        onClick={() => setSelectedItemId(item.id)}
-                        className="aspect-[4/3] w-full bg-[#F1F5F9] overflow-hidden block text-right cursor-pointer"
-                      >
-                        <ItemImage
-                          src={item.imageUrl}
-                          alt={item.title}
-                          category={item.category}
-                          className="transition-transform duration-300 group-hover:scale-[1.02]"
-                        />
-                      </button>
+                      <ItemPhotoGallery
+                        images={getItemImages(item)}
+                        alt={item.title}
+                        category={item.category}
+                        imgClassName="transition-transform duration-300 group-hover:scale-[1.02]"
+                        onSingleImageClick={() => setSelectedItemId(item.id)}
+                      />
 
                       <div className="p-5 flex-1 flex flex-col justify-between gap-4">
                         <div className="space-y-2">

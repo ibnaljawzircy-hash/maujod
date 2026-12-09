@@ -21,6 +21,8 @@ export interface UserProfile {
   updatedAt?: Timestamp;
 }
 
+export const MAX_ITEM_IMAGES = 4;
+
 export interface LostItem {
   id: string;
   title: string;
@@ -30,6 +32,7 @@ export interface LostItem {
   foundDate: string;
   referenceCode: string;
   imageUrl: string;
+  images?: string[];
   status: ItemStatus;
   handedOverTo: string;
   createdByLabel?: string;
@@ -37,6 +40,17 @@ export interface LostItem {
   hidden?: boolean;
   createdAt?: string | Timestamp;
   updatedAt?: string | Timestamp;
+}
+
+export function getItemImages(item: Pick<LostItem, 'imageUrl' | 'images'>): string[] {
+  const fromArray = Array.isArray(item.images)
+    ? item.images.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean)
+    : [];
+  if (fromArray.length > 0) {
+    return fromArray.slice(0, MAX_ITEM_IMAGES);
+  }
+  const primary = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
+  return primary ? [primary] : [];
 }
 
 export interface ClaimRequest {

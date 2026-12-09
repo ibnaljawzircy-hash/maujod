@@ -12,6 +12,7 @@ export const FIELD_LIMITS = {
   foundDate: { length: 10, pattern: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ },
   referenceCode: { min: 6, max: 13, pattern: /^MJ-[A-Z0-9]{3,10}$/ },
   imageUrl: { max: 350000 },
+  galleryImage: { max: 190000, maxCount: 4 },
   verificationNote: { max: 400 },
   adminNote: { max: 300 },
   handedOverTo: { max: 100 },
@@ -215,5 +216,13 @@ export function compressHeroImageToDataUrl(file: File): Promise<string> {
     maxWidth: 1280,
     maxHeight: 850,
     maxChars: 550_000,
+  });
+}
+
+export function compressGalleryImageToDataUrl(file: File): Promise<string> {
+  return compressImageToDataUrl(file, {
+    maxWidth: 800,
+    maxHeight: 600,
+    maxChars: FIELD_LIMITS.galleryImage.max,
   });
 }

@@ -10,10 +10,11 @@ import {
 import { useMojo } from '../context/MojoContext';
 import {
   CATEGORY_LABELS,
+  getItemImages,
   ITEM_STATUS_LABELS,
   type LostItem,
 } from '../types';
-import { ItemImage } from './ItemImage';
+import { ItemPhotoGallery } from './ItemImage';
 
 interface ItemDetailModalProps {
   item: LostItem | null;
@@ -98,8 +99,15 @@ export function ItemDetailModal({
         <div className="grid grid-cols-1 lg:grid-cols-12">
           {/* Image & Details Side */}
           <div className="lg:col-span-6 p-4 sm:p-6 border-b lg:border-b-0 lg:border-l border-slate-200 flex flex-col gap-4 sm:gap-5">
-            <div className="aspect-[4/3] w-full rounded-lg overflow-hidden bg-slate-100 border border-slate-200/70">
-              <ItemImage src={item.imageUrl} alt={item.title} category={item.category} />
+            <div className="w-full rounded-lg overflow-hidden">
+              <ItemPhotoGallery
+                images={getItemImages(item)}
+                alt={item.title}
+                category={item.category}
+                className="[&>button]:rounded-lg [&>button]:border [&>button]:border-slate-200/70"
+                showThumbnails
+                showHint
+              />
             </div>
 
             <div>

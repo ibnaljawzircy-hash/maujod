@@ -33,12 +33,14 @@ import {
   subscribePublicLostItems,
   subscribePublicSiteSettings,
   subscribeStaffMembersForAdmin,
+  updateLostItemPhotosInFirestore,
   updateLostItemVisibilityInFirestore,
   updateStaffActiveInFirestore,
   updateStaffPasswordInFirestore,
   type CloudSiteSettings,
 } from '../services/firestoreService';
 import {
+  getItemImages,
   HERO_IMAGE_URL,
   type AdminAuthStatus,
   type AdminClaimRecord,
@@ -61,6 +63,7 @@ interface CreateItemInput {
   foundDate: string;
   referenceCode: string;
   imageUrl: string;
+  images?: string[];
 }
 
 interface SubmitClaimInput {
@@ -117,6 +120,7 @@ interface MojoContextValue {
   allClaims: AdminClaimRecord[];
   rosterStats: RosterStats | null;
   createLostItem: (input: CreateItemInput) => Promise<LostItem>;
+  updateItemPhotos: (item: LostItem, images: string[]) => Promise<void>;
   deleteLostItem: (itemId: string) => Promise<void>;
   toggleItemVisibility: (itemId: string, hidden: boolean) => Promise<void>;
   markItemReceivedDirectly: (item: LostItem, recipientLabel: string) => Promise<void>;
@@ -154,6 +158,65 @@ async function parseJsonResponse<T>(resp: Response): Promise<T> {
 function computeAvg(sum: number, count: number): number {
   if (count <= 0) return 0;
   return Math.round((sum / count) * 10) / 10;
+}
+
+function itemTimestampToIso(val: LostItem['createdAt']): string {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && 'toDate' in val && typeof val.toDate === 'function') {
+    return val.toDate().toISOString();
+  }
+  return '';
+}
+
+function toItemSnapshotPayload(item: LostItem) {
+  const imgs = getItemImages(item);
+  return {
+    title: item.title,
+    category: item.category,
+    description: item.description,
+    foundLocation: item.foundLocation || 'داخل المدرسة',
+    foundDate: item.foundDate,
+    referenceCode: item.referenceCode,
+    imageUrl: imgs[0] ?? item.imageUrl ?? '',
+    images: imgs,
+    status: item.status,
+    handedOverTo: item.handedOverTo || '',
+    createdByLabel: item.createdByLabel || 'إدارة المدرسة',
+    isDemo: item.isDemo === true,
+    hidden: item.hidden === true,
+    createdAt: itemTimestampToIso(item.createdAt) || undefined,
+  };
+}
+
+function mergeLostItemLists(
+  cloudList: LostItem[],
+  apiList: LostItem[],
+  opts: { excludeApiDemos: boolean; publicOnly: boolean },
+): LostItem[] {
+  const byId = new Map<string, LostItem>();
+  for (const item of cloudList) {
+    byId.set(item.id, item);
+  }
+  for (const apiItem of apiList) {
+    if (opts.excludeApiDemos && apiItem.isDemo) continue;
+    const existing = byId.get(apiItem.id);
+    if (!existing) {
+      byId.set(apiItem.id, apiItem);
+      continue;
+    }
+    const apiUpdated = itemTimestampToIso(apiItem.updatedAt);
+    const cloudUpdated = itemTimestampToIso(existing.updatedAt);
+    if (apiUpdated && (!cloudUpdated || apiUpdated > cloudUpdated)) {
+      byId.set(apiItem.id, apiItem);
+    }
+  }
+  const merged = Array.from(byId.values()).filter((item) =>
+    opts.publicOnly ? item.hidden !== true : true,
+  );
+  return merged.sort((a, b) =>
+    itemTimestampToIso(b.createdAt).localeCompare(itemTimestampToIso(a.createdAt)),
+  );
 }
 
 export function MojoProvider({ children }: { children: React.ReactNode }) {
@@ -195,6 +258,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
 
   const visitRecordedRef = useRef(false);
   const cloudVisitSyncedRef = useRef(false);
+  const syncedStaffItemsRef = useRef<Set<string>>(new Set());
 
   const isCloudAdmin = Boolean(
     firebaseUser?.emailVerified &&
@@ -220,16 +284,32 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   const isManagement = Boolean(mgmtSession && (mgmtToken || isCloudAdmin));
   const phoneAuthenticated = Boolean(phoneToken);
 
-  // Cloud Firestore becomes authoritative as soon as any cloud items or siteSettings doc exist
-  const cloudIsAuthoritative =
-    cloudPublicLoaded && (cloudPublicItems.length > 0 || cloudSettings !== null);
+  // Cloud Firestore + Express unified catalog: merges Cloud items with live Staff items
+  const excludeApiDemos =
+    (cloudSettings !== null && cloudSettings.demosPermanentlyDeleted) ||
+    apiDemosDeleted ||
+    cloudPublicItems.length > 0 ||
+    cloudAdminItems.length > 0 ||
+    cloudSettings !== null;
 
-  const items = cloudIsAuthoritative ? cloudPublicItems : apiItems;
-  const adminItems = isCloudAdmin
-    ? cloudAdminItems.length > 0 || cloudSettings !== null
-      ? cloudAdminItems
-      : apiAdminItems
-    : apiAdminItems;
+  const items = useMemo(
+    () =>
+      mergeLostItemLists(cloudPublicItems, apiItems, {
+        excludeApiDemos,
+        publicOnly: true,
+      }),
+    [cloudPublicItems, apiItems, excludeApiDemos],
+  );
+
+  const adminItems = useMemo(
+    () =>
+      mergeLostItemLists(isCloudAdmin ? cloudAdminItems : cloudPublicItems, apiAdminItems, {
+        excludeApiDemos,
+        publicOnly: false,
+      }),
+    [isCloudAdmin, cloudAdminItems, cloudPublicItems, apiAdminItems, excludeApiDemos],
+  );
+
   const itemsLoading = !cloudPublicLoaded && apiLoading;
 
   const allClaims = useMemo(() => {
@@ -438,6 +518,39 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [isCloudAdmin, cloudStaffLoaded, cloudStaffList, mgmtToken]);
+
+  // Sync any non-demo items created by delegated Staff on Express up to Cloud Firestore once
+  useEffect(() => {
+    if (!isCloudAdmin || !firebaseUser || !cloudPublicLoaded || apiAdminItems.length === 0) return;
+    const cloudById = new Map(cloudAdminItems.map((i) => [i.id, i]));
+    const pendingCreate = apiAdminItems.filter(
+      (item) =>
+        !item.isDemo &&
+        !cloudById.has(item.id) &&
+        !syncedStaffItemsRef.current.has(item.id),
+    );
+    if (pendingCreate.length === 0) return;
+
+    for (const item of pendingCreate) {
+      syncedStaffItemsRef.current.add(item.id);
+      const gallery = getItemImages(item);
+      void createLostItemInFirestore({
+        id: item.id,
+        title: item.title,
+        category: item.category,
+        description: item.description,
+        foundLocation: item.foundLocation || 'داخل المدرسة',
+        foundDate: item.foundDate,
+        referenceCode: item.referenceCode,
+        imageUrl: gallery[0] ?? item.imageUrl ?? '',
+        images: gallery,
+        createdByUid: firebaseUser.uid,
+        createdByLabel: item.createdByLabel || 'فريق العمل',
+      }).catch(() => {
+        // Non-blocking best-effort backfill
+      });
+    }
+  }, [isCloudAdmin, firebaseUser, cloudPublicLoaded, cloudAdminItems, apiAdminItems]);
 
   // Sync visit count to Firestore once per verified session if siteSettings/public exists
   useEffect(() => {
@@ -1037,19 +1150,47 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   }
 
   // =========================================================================
-  // ITEMS & CLAIMS MUTATIONS (CLOUD FIRESTORE PRIMARY WHEN SIGNED IN)
+  // ITEMS & CLAIMS MUTATIONS (CLOUD FIRESTORE + FULL DELEGATED TEAM SUPPORT)
   // =========================================================================
   async function createLostItem(input: CreateItemInput): Promise<LostItem> {
     if (!isManagement || !mgmtSession) {
       throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
     }
 
+    const gallery = getItemImages({
+      imageUrl: input.imageUrl,
+      images: input.images,
+    });
+    const primaryImage = gallery[0] ?? input.imageUrl.trim();
+
     if (isCloudAdmin && firebaseUser) {
       const created = await createLostItemInFirestore({
         ...input,
+        imageUrl: primaryImage,
+        images: gallery,
         createdByUid: firebaseUser.uid,
         createdByLabel: 'إدارة المدرسة',
       });
+      if (mgmtToken) {
+        void fetch('/api/items', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({
+            id: created.id,
+            title: created.title,
+            category: created.category,
+            description: created.description,
+            foundLocation: created.foundLocation,
+            foundDate: created.foundDate,
+            referenceCode: created.referenceCode,
+            imageUrl: primaryImage,
+            images: gallery,
+          }),
+        }).catch(() => {});
+      }
       return created;
     }
 
@@ -1070,7 +1211,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         foundLocation: sanitizeText(input.foundLocation, FIELD_LIMITS.foundLocation.max),
         foundDate: input.foundDate.trim(),
         referenceCode: input.referenceCode.trim().toUpperCase(),
-        imageUrl: input.imageUrl.trim(),
+        imageUrl: primaryImage,
+        images: gallery,
       }),
     });
     const data = await parseJsonResponse<{ ok?: boolean; item?: LostItem; error?: string }>(resp);
@@ -1086,12 +1228,74 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     return data.item;
   }
 
+  async function updateItemPhotos(item: LostItem, images: string[]): Promise<void> {
+    if (!isManagement || !mgmtSession) {
+      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    }
+
+    const cleaned = images.map((u) => u.trim()).filter(Boolean).slice(0, 4);
+
+    if (isCloudAdmin && cloudAdminItems.some((i) => i.id === item.id)) {
+      await updateLostItemPhotosInFirestore(item.id, cleaned);
+      if (mgmtToken) {
+        void fetch(`/api/items/${encodeURIComponent(item.id)}/photos`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({
+            images: cleaned,
+            itemSnapshot: toItemSnapshotPayload(item),
+          }),
+        }).catch(() => {});
+      }
+      return;
+    }
+
+    if (!mgmtToken) {
+      if (isCloudAdmin) {
+        await updateLostItemPhotosInFirestore(item.id, cleaned);
+        return;
+      }
+      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    }
+
+    const resp = await fetch(`/api/items/${encodeURIComponent(item.id)}/photos`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${mgmtToken}`,
+      },
+      body: JSON.stringify({
+        images: cleaned,
+        itemSnapshot: toItemSnapshotPayload(item),
+      }),
+    });
+    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
+    if (resp.status === 401) {
+      setMgmtToken(null);
+      setMgmtSessionRaw(null);
+      throw new Error(data.error || 'انتهت الجلسة.');
+    }
+    if (!resp.ok || !data.ok) {
+      throw new Error(data.error || 'تعذر تحديث صور القطعة.');
+    }
+    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
+  }
+
   async function deleteLostItem(itemId: string): Promise<void> {
     if (!isAdmin) {
       throw new Error('صلاحية حذف القطع مخصصة للمدير فقط.');
     }
     if (isCloudAdmin && cloudAdminItems.some((i) => i.id === itemId)) {
       await deleteLostItemInFirestore(itemId);
+      if (mgmtToken) {
+        void fetch(`/api/items/${encodeURIComponent(itemId)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${mgmtToken}` },
+        }).catch(() => {});
+      }
       return;
     }
     if (!mgmtToken) {
@@ -1121,8 +1325,19 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     if (!isManagement || !mgmtSession) {
       throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
     }
+    const targetItem = adminItems.find((i) => i.id === itemId);
     if (isCloudAdmin && cloudAdminItems.some((i) => i.id === itemId)) {
       await updateLostItemVisibilityInFirestore(itemId, hidden);
+      if (mgmtToken && targetItem) {
+        void fetch(`/api/items/${encodeURIComponent(itemId)}/visibility`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({ hidden, itemSnapshot: toItemSnapshotPayload(targetItem) }),
+        }).catch(() => {});
+      }
       return;
     }
     if (!mgmtToken) {
@@ -1138,7 +1353,10 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${mgmtToken}`,
       },
-      body: JSON.stringify({ hidden }),
+      body: JSON.stringify({
+        hidden,
+        ...(targetItem ? { itemSnapshot: toItemSnapshotPayload(targetItem) } : {}),
+      }),
     });
     const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
     if (resp.status === 401) {
@@ -1161,6 +1379,19 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
     if (isCloudAdmin && cloudAdminItems.some((i) => i.id === item.id)) {
       await markLostItemReceivedInFirestore(item.id, recipientLabel);
+      if (mgmtToken) {
+        void fetch(`/api/items/${encodeURIComponent(item.id)}/receive`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({
+            recipientLabel: sanitizeText(recipientLabel, FIELD_LIMITS.handedOverTo.max) || 'ولي الأمر',
+            itemSnapshot: toItemSnapshotPayload(item),
+          }),
+        }).catch(() => {});
+      }
       return;
     }
     if (!mgmtToken) {
@@ -1178,6 +1409,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       },
       body: JSON.stringify({
         recipientLabel: sanitizeText(recipientLabel, FIELD_LIMITS.handedOverTo.max) || 'ولي الأمر',
+        itemSnapshot: toItemSnapshotPayload(item),
       }),
     });
     const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
@@ -1198,6 +1430,16 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
     if (isCloudAdmin && cloudAdminItems.some((i) => i.id === item.id)) {
       await reopenLostItemInFirestore(item.id);
+      if (mgmtToken) {
+        void fetch(`/api/items/${encodeURIComponent(item.id)}/reopen`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${mgmtToken}`,
+          },
+          body: JSON.stringify({ itemSnapshot: toItemSnapshotPayload(item) }),
+        }).catch(() => {});
+      }
       return;
     }
     if (!mgmtToken) {
@@ -1209,7 +1451,11 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
     const resp = await fetch(`/api/items/${encodeURIComponent(item.id)}/reopen`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${mgmtToken}` },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${mgmtToken}`,
+      },
+      body: JSON.stringify({ itemSnapshot: toItemSnapshotPayload(item) }),
     });
     const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
     if (resp.status === 401) {
@@ -1523,6 +1769,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       allClaims,
       rosterStats,
       createLostItem,
+      updateItemPhotos,
       deleteLostItem,
       toggleItemVisibility,
       markItemReceivedDirectly,

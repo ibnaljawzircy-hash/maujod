@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -112,6 +113,14 @@ function generateSafeDocId(prefix: string): string {
 }
 
 function mapDocToLostItem(id: string, data: Record<string, unknown>): LostItem {
+  const rawImages = Array.isArray(data.images)
+    ? data.images
+        .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+        .map((u) => u.trim())
+        .slice(0, 4)
+    : [];
+  const primaryImage =
+    rawImages[0] ?? (typeof data.imageUrl === 'string' ? data.imageUrl : '');
   return {
     id,
     title: typeof data.title === 'string' ? data.title : '',
@@ -120,7 +129,8 @@ function mapDocToLostItem(id: string, data: Record<string, unknown>): LostItem {
     foundLocation: typeof data.foundLocation === 'string' ? data.foundLocation : '',
     foundDate: typeof data.foundDate === 'string' ? data.foundDate : '',
     referenceCode: typeof data.referenceCode === 'string' ? data.referenceCode : '',
-    imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
+    imageUrl: primaryImage,
+    ...(rawImages.length > 0 ? { images: rawImages } : {}),
     status: (typeof data.status === 'string' ? data.status : 'available') as LostItem['status'],
     handedOverTo: typeof data.handedOverTo === 'string' ? data.handedOverTo : '',
     createdByLabel: typeof data.createdByLabel === 'string' ? data.createdByLabel : 'إدارة المدرسة',
@@ -261,7 +271,28 @@ export function subscribeAllClaimsForAdmin(
   );
 }
 
+function normalizeGalleryImages(images?: string[], fallbackImageUrl = ''): string[] {
+  const source = Array.isArray(images) && images.length > 0
+    ? images
+    : fallbackImageUrl
+      ? [fallbackImageUrl]
+      : [];
+  const cleaned: string[] = [];
+  for (const raw of source) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    // Respect Firestore rule bound (<= 200,000 chars per gallery element)
+    if (trimmed.length <= 200000) {
+      cleaned.push(trimmed);
+    }
+    if (cleaned.length >= 4) break;
+  }
+  return cleaned;
+}
+
 export async function createLostItemInFirestore(input: {
+  id?: string;
   title: string;
   category: ItemCategory;
   description: string;
@@ -269,11 +300,19 @@ export async function createLostItemInFirestore(input: {
   foundDate: string;
   referenceCode: string;
   imageUrl: string;
+  images?: string[];
   createdByUid: string;
   createdByLabel: string;
 }): Promise<LostItem> {
-  const id = generateSafeDocId('itm');
+  const id =
+    input.id && /^[a-zA-Z0-9_-]{1,128}$/.test(input.id)
+      ? input.id
+      : generateSafeDocId('itm');
   const path = `lostItems/${id}`;
+  const gallery = normalizeGalleryImages(input.images, input.imageUrl);
+  const primaryImage =
+    gallery[0] ?? input.imageUrl.trim().slice(0, FIELD_LIMITS.imageUrl.max);
+
   const payload = {
     title: sanitizeText(input.title, FIELD_LIMITS.title.max),
     category: input.category,
@@ -281,7 +320,8 @@ export async function createLostItemInFirestore(input: {
     foundLocation: sanitizeText(input.foundLocation, FIELD_LIMITS.foundLocation.max),
     foundDate: input.foundDate.trim().slice(0, 10),
     referenceCode: input.referenceCode.trim().toUpperCase().slice(0, 13),
-    imageUrl: input.imageUrl.trim().slice(0, FIELD_LIMITS.imageUrl.max),
+    imageUrl: primaryImage,
+    ...(gallery.length > 0 ? { images: gallery } : {}),
     status: 'available' as const,
     activeClaimId: '',
     claimedByUid: '',
@@ -310,6 +350,7 @@ export async function createLostItemInFirestore(input: {
     foundDate: payload.foundDate,
     referenceCode: payload.referenceCode,
     imageUrl: payload.imageUrl,
+    ...(gallery.length > 0 ? { images: gallery } : {}),
     status: payload.status,
     handedOverTo: payload.handedOverTo,
     createdByLabel: payload.createdByLabel,
@@ -318,6 +359,31 @@ export async function createLostItemInFirestore(input: {
     createdAt: now,
     updatedAt: now,
   };
+}
+
+export async function updateLostItemPhotosInFirestore(
+  itemId: string,
+  images: string[],
+): Promise<void> {
+  const path = `lostItems/${itemId}`;
+  const gallery = normalizeGalleryImages(images);
+  try {
+    if (gallery.length > 0) {
+      await updateDoc(doc(db, 'lostItems', itemId), {
+        imageUrl: gallery[0],
+        images: gallery,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'lostItems', itemId), {
+        imageUrl: '',
+        images: deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export async function updateLostItemVisibilityInFirestore(

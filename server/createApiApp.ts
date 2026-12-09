@@ -25,8 +25,10 @@ import {
   listLostItems,
   seedServerStarterItems,
   setServerLostItemVisibility,
+  updateServerLostItemPhotos,
   updateServerLostItemStatus,
   type ServerItemCategory,
+  type ServerItemSnapshot,
 } from './itemsStore.ts';
 import {
   getPublicSiteSettings,
@@ -128,6 +130,94 @@ function isSafeImageUrl(url: string, maxLength = 350_000): boolean {
   return false;
 }
 
+function parseSafeImagesList(
+  rawImages: unknown,
+  fallbackImageUrl = '',
+): { ok: true; images: string[]; primaryUrl: string } | { ok: false; error: string } {
+  if (rawImages !== undefined) {
+    if (!Array.isArray(rawImages)) {
+      return { ok: false, error: 'صيغة قائمة الصور غير صالحة.' };
+    }
+    if (rawImages.length > 4) {
+      return { ok: false, error: 'الحد الأقصى للصور لكل قطعة هو 4 صور.' };
+    }
+    const cleaned: string[] = [];
+    const perImageLimit = rawImages.length > 1 ? 200_000 : 350_000;
+    for (const entry of rawImages) {
+      if (typeof entry !== 'string') {
+        return { ok: false, error: 'صيغة إحدى الصور غير صالحة.' };
+      }
+      const trimmed = entry.trim();
+      if (!trimmed) continue;
+      if (!isSafeImageUrl(trimmed, perImageLimit)) {
+        return { ok: false, error: 'صيغة أو حجم إحدى الصور غير صالح.' };
+      }
+      cleaned.push(trimmed);
+    }
+    return {
+      ok: true,
+      images: cleaned,
+      primaryUrl: cleaned[0] ?? '',
+    };
+  }
+
+  const trimmed = fallbackImageUrl.trim();
+  if (!isSafeImageUrl(trimmed)) {
+    return { ok: false, error: 'صيغة أو حجم الصورة غير صالح.' };
+  }
+  return {
+    ok: true,
+    images: trimmed ? [trimmed] : [],
+    primaryUrl: trimmed,
+  };
+}
+
+function parseOptionalItemSnapshot(raw: unknown): ServerItemSnapshot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : '';
+  const category = obj.category as ServerItemCategory;
+  const description = typeof obj.description === 'string' ? obj.description.trim().slice(0, 600) : '';
+  const foundLocation =
+    typeof obj.foundLocation === 'string' && obj.foundLocation.trim().length >= 2
+      ? obj.foundLocation.trim().slice(0, 100)
+      : 'داخل المدرسة';
+  const foundDate = typeof obj.foundDate === 'string' ? obj.foundDate.trim() : '';
+  const referenceCode =
+    typeof obj.referenceCode === 'string' ? obj.referenceCode.trim().toUpperCase() : '';
+  if (title.length < 2 || !VALID_CATEGORIES.has(category) || !DATE_REGEX.test(foundDate) || !REF_CODE_REGEX.test(referenceCode)) {
+    return undefined;
+  }
+  const parsedImgs = parseSafeImagesList(
+    obj.images,
+    typeof obj.imageUrl === 'string' ? obj.imageUrl : '',
+  );
+  if (!parsedImgs.ok) return undefined;
+  const status =
+    obj.status === 'available' || obj.status === 'claimed' || obj.status === 'received'
+      ? obj.status
+      : 'available';
+  return {
+    title,
+    category,
+    description,
+    foundLocation,
+    foundDate,
+    referenceCode,
+    imageUrl: parsedImgs.primaryUrl,
+    images: parsedImgs.images,
+    status,
+    handedOverTo: typeof obj.handedOverTo === 'string' ? obj.handedOverTo.trim().slice(0, 100) : '',
+    createdByLabel:
+      typeof obj.createdByLabel === 'string' && obj.createdByLabel.trim()
+        ? obj.createdByLabel.trim().slice(0, 100)
+        : 'إدارة المدرسة',
+    isDemo: obj.isDemo === true,
+    hidden: obj.hidden === true,
+    createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : undefined,
+  };
+}
+
 // Per-IP sliding-window rate limiter for auth & public metric routes
 const authAttempts = new Map<string, number[]>();
 const visitCooldowns = new Map<string, number>();
@@ -192,7 +282,7 @@ function requireAdminOnly(
 export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   // Never cache dynamic API responses in browsers or Vercel Edge CDN
   app.use('/api', (_req, res, next) => {
@@ -718,12 +808,16 @@ export function createApiApp(): express.Express {
   });
 
   // ===========================================================================
-  // LOST ITEMS MANAGEMENT (ADD & DELIVER: ADMIN + STAFF | DELETE: ADMIN ONLY)
+  // LOST ITEMS MANAGEMENT (PUBLISH, DELIVER & PHOTOS: ADMIN + STAFF | DELETE: ADMIN ONLY)
   // ===========================================================================
   app.post('/api/items', (req, res) => {
     const session = requireManagement(req, res);
     if (!session) return;
 
+    const id =
+      typeof req.body?.id === 'string' && ITEM_ID_REGEX.test(req.body.id.trim())
+        ? req.body.id.trim()
+        : undefined;
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
     const category = req.body?.category as ServerItemCategory;
     const description =
@@ -762,22 +856,54 @@ export function createApiApp(): express.Express {
       });
       return;
     }
-    if (!isSafeImageUrl(imageUrl)) {
-      res.status(400).json({ ok: false, error: 'صيغة أو حجم الصورة غير صالح.' });
+    const parsedImages = parseSafeImagesList(req.body?.images, imageUrl);
+    if (!parsedImages.ok) {
+      res.status(400).json({ ok: false, error: parsedImages.error });
       return;
     }
 
     const item = createServerLostItem({
+      id,
       title,
       category,
       description,
       foundLocation,
       foundDate,
       referenceCode,
-      imageUrl,
+      imageUrl: parsedImages.primaryUrl,
+      images: parsedImages.images,
       createdByLabel: session.role === 'admin' ? 'إدارة المدرسة' : session.name,
     });
     res.status(201).json({ ok: true, item });
+  });
+
+  // Add or change item photos (full permission for both Admin and Active Staff)
+  app.put('/api/items/:id/photos', (req, res) => {
+    const session = requireManagement(req, res);
+    if (!session) return;
+
+    const itemId = req.params.id;
+    if (!ITEM_ID_REGEX.test(itemId)) {
+      res.status(400).json({ ok: false, error: 'معرف القطعة غير صالح.' });
+      return;
+    }
+
+    const parsedImages = parseSafeImagesList(
+      req.body?.images,
+      typeof req.body?.imageUrl === 'string' ? req.body.imageUrl : '',
+    );
+    if (!parsedImages.ok) {
+      res.status(400).json({ ok: false, error: parsedImages.error });
+      return;
+    }
+
+    const snapshot = parseOptionalItemSnapshot(req.body?.itemSnapshot);
+    const updated = updateServerLostItemPhotos(itemId, parsedImages.images, snapshot);
+    if (!updated) {
+      res.status(404).json({ ok: false, error: 'لم يتم العثور على القطعة.' });
+      return;
+    }
+    res.json({ ok: true, item: updated });
   });
 
   app.post('/api/items/:id/receive', (req, res) => {
@@ -793,8 +919,9 @@ export function createApiApp(): express.Express {
       typeof req.body?.recipientLabel === 'string' && req.body.recipientLabel.trim()
         ? req.body.recipientLabel.trim().slice(0, 100)
         : 'ولي الأمر';
+    const snapshot = parseOptionalItemSnapshot(req.body?.itemSnapshot);
 
-    const updated = updateServerLostItemStatus(itemId, 'received', recipientLabel);
+    const updated = updateServerLostItemStatus(itemId, 'received', recipientLabel, snapshot);
     if (!updated) {
       res.status(404).json({ ok: false, error: 'لم يتم العثور على القطعة.' });
       return;
@@ -812,7 +939,8 @@ export function createApiApp(): express.Express {
       res.status(400).json({ ok: false, error: 'معرف القطعة غير صالح.' });
       return;
     }
-    const updated = updateServerLostItemStatus(itemId, 'available', '');
+    const snapshot = parseOptionalItemSnapshot(req.body?.itemSnapshot);
+    const updated = updateServerLostItemStatus(itemId, 'available', '', snapshot);
     if (!updated) {
       res.status(404).json({ ok: false, error: 'لم يتم العثور على القطعة.' });
       return;
@@ -836,7 +964,8 @@ export function createApiApp(): express.Express {
       res.status(400).json({ ok: false, error: 'قيمة حالة الظهور غير صالحة.' });
       return;
     }
-    const updated = setServerLostItemVisibility(itemId, hidden);
+    const snapshot = parseOptionalItemSnapshot(req.body?.itemSnapshot);
+    const updated = setServerLostItemVisibility(itemId, hidden, snapshot);
     if (!updated) {
       res.status(404).json({ ok: false, error: 'لم يتم العثور على القطعة.' });
       return;

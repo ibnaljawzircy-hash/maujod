@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   ImagePlus,
+  Images,
   KeyRound,
   Lock,
   LogOut,
@@ -22,11 +23,14 @@ import {
   UserCheck,
   UserPlus,
   UserX,
+  X,
 } from 'lucide-react';
 import { useMojo } from '../context/MojoContext';
 import {
   CATEGORY_LABELS,
+  getItemImages,
   ITEM_STATUS_LABELS,
+  MAX_ITEM_IMAGES,
   PRESET_GALLERY_IMAGES,
   type AdminClaimRecord,
   type ItemCategory,
@@ -36,13 +40,13 @@ import {
 import {
   buildWhatsAppHref,
   buildWhatsAppPickupReady,
+  compressGalleryImageToDataUrl,
   compressHeroImageToDataUrl,
-  compressImageToDataUrl,
   generateReferenceCode,
   getTodayIsoDate,
   toWesternDigits,
 } from '../utils/validation';
-import { ItemImage } from './ItemImage';
+import { ItemImage, ItemPhotoGallery } from './ItemImage';
 
 interface AdminDashboardProps {
   onShareWhatsApp: (item: LostItem) => void;
@@ -80,6 +84,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     allClaims,
     rosterStats,
     createLostItem,
+    updateItemPhotos,
     deleteLostItem,
     toggleItemVisibility,
     markItemReceivedDirectly,
@@ -131,16 +136,23 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   // ---- Workspace state ----
   const [tab, setTab] = useState<AdminTab>('claims');
 
-  // Add item form state
+  // Add item form state (multi-photo up to 4 images)
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ItemCategory>('jackets');
   const [referenceCode, setReferenceCode] = useState(generateReferenceCode());
   const [description, setDescription] = useState('');
-  const [imageUrl, setImageUrl] = useState(PRESET_GALLERY_IMAGES[0].url);
+  const [itemImages, setItemImages] = useState<string[]>([PRESET_GALLERY_IMAGES[0].url]);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [savingItem, setSavingItem] = useState(false);
   const [formError, setFormError] = useState('');
   const [justPublishedItem, setJustPublishedItem] = useState<LostItem | null>(null);
+
+  // Edit photos modal state (accessible to BOTH Admin and Team Members)
+  const [photoEditTarget, setPhotoEditTarget] = useState<LostItem | null>(null);
+  const [editPhotos, setEditPhotos] = useState<string[]>([]);
+  const [editUploading, setEditUploading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editPhotoErr, setEditPhotoErr] = useState('');
 
   // Claims & inventory states
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -593,18 +605,102 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     }
   }
 
+  const isPresetOnly = (imgs: string[]) =>
+    imgs.length === 1 && PRESET_GALLERY_IMAGES.some((p) => p.url === imgs[0]);
+
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     setFormError('');
     setUploadingImg(true);
     try {
-      const dataUrl = await compressImageToDataUrl(file);
-      setImageUrl(dataUrl);
+      const baseList = isPresetOnly(itemImages) ? [] : itemImages;
+      const slotsLeft = MAX_ITEM_IMAGES - baseList.length;
+      if (slotsLeft <= 0) {
+        setFormError(`الحد الأقصى للصور لكل قطعة هو ${MAX_ITEM_IMAGES} صور.`);
+        return;
+      }
+      const selected = files.slice(0, slotsLeft);
+      const uploaded: string[] = [];
+      for (const file of selected) {
+        const dataUrl = await compressGalleryImageToDataUrl(file);
+        uploaded.push(dataUrl);
+      }
+      setItemImages([...baseList, ...uploaded].slice(0, MAX_ITEM_IMAGES));
+      if (files.length > slotsLeft) {
+        setFormError(`تمت إضافة ${slotsLeft} صور فقط (الحد الأقصى ${MAX_ITEM_IMAGES} صور لكل قطعة).`);
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'تعذر معالجة الصورة.');
     } finally {
       setUploadingImg(false);
+      e.target.value = '';
+    }
+  }
+
+  function openPhotoEditor(item: LostItem) {
+    setPhotoEditTarget(item);
+    setEditPhotos(getItemImages(item));
+    setEditPhotoErr('');
+  }
+
+  async function handleEditPhotosUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setEditPhotoErr('');
+    setEditUploading(true);
+    try {
+      const baseList = isPresetOnly(editPhotos) ? [] : editPhotos;
+      const slotsLeft = MAX_ITEM_IMAGES - baseList.length;
+      if (slotsLeft <= 0) {
+        setEditPhotoErr(`الحد الأقصى للصور لكل قطعة هو ${MAX_ITEM_IMAGES} صور.`);
+        return;
+      }
+      const selected = files.slice(0, slotsLeft);
+      const uploaded: string[] = [];
+      for (const file of selected) {
+        const dataUrl = await compressGalleryImageToDataUrl(file);
+        uploaded.push(dataUrl);
+      }
+      setEditPhotos([...baseList, ...uploaded].slice(0, MAX_ITEM_IMAGES));
+      if (files.length > slotsLeft) {
+        setEditPhotoErr(`تمت إضافة ${slotsLeft} صور فقط (الحد الأقصى ${MAX_ITEM_IMAGES} صور).`);
+      }
+    } catch (err) {
+      setEditPhotoErr(err instanceof Error ? err.message : 'تعذر معالجة الصورة المختارة.');
+    } finally {
+      setEditUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleReplaceEditPhoto(index: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditPhotoErr('');
+    setEditUploading(true);
+    try {
+      const dataUrl = await compressGalleryImageToDataUrl(file);
+      setEditPhotos((prev) => prev.map((img, i) => (i === index ? dataUrl : img)));
+    } catch (err) {
+      setEditPhotoErr(err instanceof Error ? err.message : 'تعذر استبدال الصورة.');
+    } finally {
+      setEditUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleSaveEditedPhotos() {
+    if (!photoEditTarget) return;
+    setEditPhotoErr('');
+    setEditSaving(true);
+    try {
+      await updateItemPhotos(photoEditTarget, editPhotos);
+      setPhotoEditTarget(null);
+    } catch (err) {
+      setEditPhotoErr(err instanceof Error ? err.message : 'تعذر حفظ الصور الجديدة.');
+    } finally {
+      setEditSaving(false);
     }
   }
 
@@ -632,11 +728,13 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         foundDate: getTodayIsoDate(),
         referenceCode: cleanRef,
         description: cleanDesc,
-        imageUrl,
+        imageUrl: itemImages[0] ?? '',
+        images: itemImages,
       });
       setJustPublishedItem(created);
       setTitle('');
       setDescription('');
+      setItemImages([PRESET_GALLERY_IMAGES[0].url]);
       setReferenceCode(generateReferenceCode());
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'تعذر حفظ القطعة، يرجى التحقق من البيانات.');
@@ -798,7 +896,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             {isStaff && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>صلاحية الإضافة والتسليم (دون الحذف)</span>
+                <span>صلاحية كاملة: نشر وتسليم القطع وإضافة وتغيير الصور</span>
               </>
             )}
           </div>
@@ -1271,29 +1369,97 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             </button>
           </form>
 
-          {/* Image Selection & Upload Column */}
+          {/* Multi-Image Selection & Upload Column */}
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">صورة القطعة</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                ارفع صورة مباشرة من جوالك أو اختر صورة جاهزة مطابقة للتصنيف.
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">صور القطعة</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  يمكنك إضافة حتى {MAX_ITEM_IMAGES} صور — الضغط على الصورة ينتقل للصورة التالية.
+                </p>
+              </div>
+              <span className="font-mono text-xs text-slate-500 tabular-nums shrink-0" dir="ltr">
+                {itemImages.length}/{MAX_ITEM_IMAGES}
+              </span>
             </div>
 
-            <div className="aspect-[4/3] rounded-lg overflow-hidden bg-slate-100 border border-slate-200/80">
-              <ItemImage
-                src={imageUrl}
-                alt={title || 'معاينة صورة القطعة'}
+            <div className="rounded-lg overflow-hidden">
+              <ItemPhotoGallery
+                images={itemImages}
+                alt={title || 'معاينة صور القطعة'}
                 category={category}
+                className="[&>button]:rounded-lg [&>button]:border [&>button]:border-slate-200/80"
+                showHint
               />
             </div>
 
-            <label className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-lg transition-colors cursor-pointer">
+            {/* Attached photos management thumbnails */}
+            {itemImages.length > 0 && (
+              <div className="grid grid-cols-4 gap-2">
+                {itemImages.map((imgSrc, idx) => (
+                  <div
+                    key={`${idx}-${imgSrc.slice(0, 20)}`}
+                    className="relative group aspect-square rounded-md overflow-hidden border border-slate-200 bg-slate-100"
+                  >
+                    <ItemImage src={imgSrc} alt={`صورة ${idx + 1}`} category={category} />
+                    {idx === 0 ? (
+                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 text-[10px] font-semibold bg-[#103576] text-white rounded">
+                        رئيسية
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setItemImages((prev) => {
+                            const next = [...prev];
+                            const [picked] = next.splice(idx, 1);
+                            return [picked, ...next];
+                          });
+                        }}
+                        title="تعيين كصورة رئيسية"
+                        className="absolute bottom-1 right-1 px-1.5 py-0.5 text-[10px] font-medium bg-slate-900/75 text-white hover:bg-[#103576] rounded cursor-pointer"
+                      >
+                        رئيسية
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setItemImages((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      aria-label={`حذف الصورة رقم ${idx + 1}`}
+                      className="absolute top-1 left-1 w-5 h-5 rounded-full bg-slate-900/75 hover:bg-red-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <label
+              className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors ${
+                itemImages.length >= MAX_ITEM_IMAGES && !isPresetOnly(itemImages)
+                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                  : 'text-slate-700 bg-slate-100 hover:bg-slate-200/80 cursor-pointer'
+              }`}
+            >
               <Upload className="w-4 h-4" />
-              <span>{uploadingImg ? 'جارٍ تجهيز الصورة...' : 'رفع صورة من الجهاز أو الكاميرا'}</span>
+              <span>
+                {uploadingImg
+                  ? 'جارٍ تجهيز الصور...'
+                  : itemImages.length > 0 && !isPresetOnly(itemImages)
+                    ? `إضافة صورة أخرى (${itemImages.length}/${MAX_ITEM_IMAGES})`
+                    : `رفع صور من الجهاز أو الكاميرا (حتى ${MAX_ITEM_IMAGES} صور)`}
+              </span>
               <input
                 type="file"
                 accept="image/*"
+                multiple
+                disabled={
+                  uploadingImg ||
+                  (itemImages.length >= MAX_ITEM_IMAGES && !isPresetOnly(itemImages))
+                }
                 onChange={handleImageUpload}
                 className="sr-only"
               />
@@ -1310,12 +1476,17 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     key={preset.id}
                     type="button"
                     onClick={() => {
-                      setImageUrl(preset.url);
+                      setItemImages((prev) => {
+                        if (prev.length === 0 || isPresetOnly(prev)) return [preset.url];
+                        if (prev.includes(preset.url)) return prev;
+                        if (prev.length < MAX_ITEM_IMAGES) return [...prev, preset.url];
+                        return [preset.url, ...prev.slice(1)];
+                      });
                       setCategory(preset.category);
                     }}
                     title={preset.label}
                     className={`aspect-square rounded-md overflow-hidden border-2 transition-all cursor-pointer ${
-                      imageUrl === preset.url
+                      itemImages.includes(preset.url)
                         ? 'border-[#103576] ring-2 ring-[#103576]/20'
                         : 'border-slate-200 hover:border-slate-400'
                     }`}
@@ -1389,19 +1560,33 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 {adminItems.map((item) => {
                   const isBusy = busyId === item.id;
                   const isHidden = item.hidden === true;
+                  const photosCount = getItemImages(item).length;
                   return (
                     <div
                       key={item.id}
                       className={`p-4 space-y-3 ${isHidden ? 'bg-slate-50/90' : 'bg-white'}`}
                     >
                       <div className={`flex items-start gap-3 ${isHidden ? 'opacity-75' : ''}`}>
-                        <div className="w-16 h-12 rounded-md overflow-hidden bg-slate-100 shrink-0 border border-slate-200/60">
+                        <button
+                          type="button"
+                          onClick={() => openPhotoEditor(item)}
+                          title="إضافة أو تغيير صور القطعة"
+                          className="relative w-16 h-12 rounded-md overflow-hidden bg-slate-100 shrink-0 border border-slate-200/60 cursor-pointer"
+                        >
                           <ItemImage
                             src={item.imageUrl}
                             alt={item.title}
                             category={item.category}
                           />
-                        </div>
+                          {photosCount > 1 && (
+                            <span
+                              dir="ltr"
+                              className="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-900/75 text-white text-[10px] font-mono"
+                            >
+                              {photosCount}
+                            </span>
+                          )}
+                        </button>
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-mono font-medium text-slate-700">
@@ -1445,6 +1630,16 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span>واتساب</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => openPhotoEditor(item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#103576] bg-[#103576]/8 hover:bg-[#103576]/15 rounded-md transition-colors cursor-pointer"
+                        >
+                          <Images className="w-3.5 h-3.5" />
+                          <span>{photosCount > 1 ? `الصور (${photosCount})` : 'تغيير الصور'}</span>
                         </button>
 
                         {item.status !== 'received' ? (
@@ -1561,6 +1756,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   {adminItems.map((item) => {
                     const isBusy = busyId === item.id;
                     const isHidden = item.hidden === true;
+                    const photosCount = getItemImages(item).length;
                     return (
                       <tr
                         key={item.id}
@@ -1572,13 +1768,26 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       >
                         <td className="py-3.5 px-5">
                           <div className={`flex items-center gap-3 ${isHidden ? 'opacity-70' : ''}`}>
-                            <div className="w-12 h-9 rounded-md overflow-hidden bg-slate-100 shrink-0 border border-slate-200/60">
+                            <button
+                              type="button"
+                              onClick={() => openPhotoEditor(item)}
+                              title="إضافة أو تغيير صور القطعة"
+                              className="relative w-12 h-9 rounded-md overflow-hidden bg-slate-100 shrink-0 border border-slate-200/60 cursor-pointer"
+                            >
                               <ItemImage
                                 src={item.imageUrl}
                                 alt={item.title}
                                 category={item.category}
                               />
-                            </div>
+                              {photosCount > 1 && (
+                                <span
+                                  dir="ltr"
+                                  className="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-900/75 text-white text-[9px] font-mono leading-tight"
+                                >
+                                  {photosCount}
+                                </span>
+                              )}
+                            </button>
                             <div className="min-w-0">
                               <p className="font-semibold text-slate-900 truncate max-w-xs">
                                 {item.title}
@@ -1633,6 +1842,17 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
                               <span>واتساب</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => openPhotoEditor(item)}
+                              title="إضافة أو تغيير صور القطعة"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#103576] bg-[#103576]/8 hover:bg-[#103576]/15 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              <Images className="w-3.5 h-3.5" />
+                              <span>{photosCount > 1 ? `الصور (${photosCount})` : 'الصور'}</span>
                             </button>
 
                             {item.status !== 'received' ? (
@@ -1859,7 +2079,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             <div>
               <h2 className="text-lg font-bold text-slate-900">فتح حساب لفريق العمل (صلاحية حية)</h2>
               <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                افتح حساباً للطالب باسمه ورقم سري ليحصل على صلاحية حية لإضافة المفقودات وإخفائها وتسليمها، مع إمكانية مشاهدة الرقم السري أو تغييره أو إيقاف الصلاحية في أي لحظة.
+                افتح حساباً للطالب باسمه ورقم سري ليحصل على صلاحية حية كاملة لنشر المفقودات وتسليمها وإضافة وتغيير صورها، مع إمكانية مشاهدة الرقم السري أو تغييره أو إيقاف الصلاحية في أي لحظة.
               </p>
             </div>
 
@@ -2426,6 +2646,161 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 <Trash2 className="w-4 h-4" />
                 <span>{deletingDemos ? 'جارٍ الحذف النهائي...' : 'تأكيد الحذف النهائي'}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Item Photos Manager Modal (Full permission for BOTH Admin and Student Team) */}
+      {photoEditTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-item-photos-title"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[92dvh] overflow-y-auto shadow-xl">
+            <div className="sticky top-0 z-10 bg-white px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 id="edit-item-photos-title" className="text-base font-bold text-slate-900">
+                  إضافة وتغيير صور القطعة
+                </h3>
+                <p className="text-xs text-slate-500 truncate mt-0.5">
+                  {photoEditTarget.title} ·{' '}
+                  <span className="font-mono">{photoEditTarget.referenceCode}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoEditTarget(null)}
+                aria-label="إغلاق"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="rounded-lg overflow-hidden">
+                <ItemPhotoGallery
+                  images={editPhotos}
+                  alt={photoEditTarget.title}
+                  category={photoEditTarget.category}
+                  className="[&>button]:rounded-lg [&>button]:border [&>button]:border-slate-200/80"
+                  showHint
+                />
+              </div>
+
+              {editPhotos.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {editPhotos.map((imgSrc, idx) => (
+                    <div
+                      key={`${idx}-${imgSrc.slice(0, 20)}`}
+                      className="rounded-lg border border-slate-200 overflow-hidden bg-slate-50 flex flex-col"
+                    >
+                      <div className="relative aspect-[4/3] bg-slate-100">
+                        <ItemImage
+                          src={imgSrc}
+                          alt={`صورة ${idx + 1}`}
+                          category={photoEditTarget.category}
+                        />
+                        {idx === 0 && (
+                          <span className="absolute top-1 right-1 px-1.5 py-0.5 text-[10px] font-semibold bg-[#103576] text-white rounded">
+                            رئيسية
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-1.5 flex items-center justify-between gap-1 text-[11px]">
+                        <label className="text-[#103576] hover:underline font-medium cursor-pointer">
+                          تغيير
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={editUploading}
+                            onChange={(e) => void handleReplaceEditPhoto(idx, e)}
+                            className="sr-only"
+                          />
+                        </label>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditPhotos((prev) => {
+                                const next = [...prev];
+                                const [picked] = next.splice(idx, 1);
+                                return [picked, ...next];
+                              });
+                            }}
+                            className="text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            رئيسية
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditPhotos((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="text-red-600 hover:text-red-800 cursor-pointer"
+                        >
+                          حذف
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <label
+                className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors ${
+                  editPhotos.length >= MAX_ITEM_IMAGES && !isPresetOnly(editPhotos)
+                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                    : 'text-slate-700 bg-slate-100 hover:bg-slate-200/80 cursor-pointer'
+                }`}
+              >
+                <Upload className="w-4 h-4" />
+                <span>
+                  {editUploading
+                    ? 'جارٍ تجهيز الصور...'
+                    : `إضافة صورة جديدة (${editPhotos.length}/${MAX_ITEM_IMAGES})`}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={
+                    editUploading ||
+                    (editPhotos.length >= MAX_ITEM_IMAGES && !isPresetOnly(editPhotos))
+                  }
+                  onChange={handleEditPhotosUpload}
+                  className="sr-only"
+                />
+              </label>
+
+              {editPhotoErr && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5">
+                  {editPhotoErr}
+                </p>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={editSaving}
+                  onClick={() => setPhotoEditTarget(null)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  disabled={editSaving || editUploading}
+                  onClick={() => void handleSaveEditedPhotos()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{editSaving ? 'جارٍ الحفظ...' : 'حفظ الصور'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

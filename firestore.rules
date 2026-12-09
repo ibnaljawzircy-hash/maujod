@@ -54,6 +54,17 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == uid;
     }
 
+    // Total Array Guard (Pillar 5): strictly bounded to 1..4 strings, each <= 200,000 chars
+    function isValidImageList(imgs) {
+      return imgs is list
+        && imgs.size() >= 1
+        && imgs.size() <= 4
+        && imgs[0] is string && imgs[0].size() >= 1 && imgs[0].size() <= 200000
+        && (imgs.size() < 2 || (imgs[1] is string && imgs[1].size() >= 1 && imgs[1].size() <= 200000))
+        && (imgs.size() < 3 || (imgs[2] is string && imgs[2].size() >= 1 && imgs[2].size() <= 200000))
+        && (imgs.size() < 4 || (imgs[3] is string && imgs[3].size() >= 1 && imgs[3].size() <= 200000));
+    }
+
     // -------------------------------------------------------------------------
     // Validation Blueprints (synchronized verbatim with firebase-blueprint.json)
     // -------------------------------------------------------------------------
@@ -101,7 +112,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'title', 'category', 'description', 'foundLocation', 'foundDate',
-          'referenceCode', 'imageUrl', 'status', 'activeClaimId', 'claimedByUid',
+          'referenceCode', 'imageUrl', 'images', 'status', 'activeClaimId', 'claimedByUid',
           'handedOverTo', 'createdBy', 'createdByLabel', 'isDemo', 'hidden',
           'createdAt', 'updatedAt'
         ])
@@ -112,6 +123,7 @@ service cloud.firestore {
         && data.foundDate is string && data.foundDate.size() == 10 && data.foundDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && data.referenceCode is string && data.referenceCode.size() >= 6 && data.referenceCode.size() <= 13 && data.referenceCode.matches('^MJ-[A-Z0-9]{3,10}$')
         && data.imageUrl is string && data.imageUrl.size() <= 350000
+        && (!('images' in data) || isValidImageList(data.images))
         && data.status is string && data.status in ['available', 'claimed', 'received']
         && data.activeClaimId is string && data.activeClaimId.size() <= 128
         && data.claimedByUid is string && data.claimedByUid.size() <= 128
@@ -182,7 +194,7 @@ service cloud.firestore {
     function isStaffItemUpdate() {
       return isActiveStaff()
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'activeClaimId', 'claimedByUid', 'handedOverTo', 'hidden', 'updatedAt'
+          'status', 'activeClaimId', 'claimedByUid', 'handedOverTo', 'hidden', 'imageUrl', 'images', 'updatedAt'
         ]);
     }
 
