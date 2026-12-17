@@ -128,7 +128,7 @@ export function ItemDetailModal({
                       ? 'text-[#103576]'
                       : item.status === 'claimed'
                         ? 'text-amber-700'
-                        : 'text-slate-600'
+                        : 'text-emerald-700'
                   }`}
                 >
                   {item.status === 'received' ? (
@@ -139,6 +139,12 @@ export function ItemDetailModal({
                   <span>{ITEM_STATUS_LABELS[item.status]}</span>
                 </span>
               </div>
+              {item.status === 'received' && item.handedOverTo && (
+                <p className="mt-2 text-sm text-slate-700">
+                  <span className="text-slate-500">الطالب المستلم:</span>{' '}
+                  <strong className="text-slate-900">{item.handedOverTo}</strong>
+                </p>
+              )}
               {item.description && (
                 <p className="mt-3 text-sm text-slate-600 leading-relaxed">
                   {item.description}
@@ -186,10 +192,15 @@ export function ItemDetailModal({
               </div>
             ) : item.status === 'received' ? (
               <div className="my-auto py-8 text-center space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-slate-200/80 text-slate-700 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-xl bg-emerald-100/80 text-emerald-700 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h3 className="text-lg font-bold text-slate-900">تم استلام هذه القطعة</h3>
+                <h3 className="text-lg font-bold text-slate-900">تم التسليم</h3>
+                {item.handedOverTo ? (
+                  <p className="text-base font-semibold text-[#103576]">
+                    {item.handedOverTo}
+                  </p>
+                ) : null}
                 <p className="text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
                   قامت إدارة المدرسة بتسليم هذه القطعة إلى صاحبها وإغلاق الإعلان بنجاح.
                 </p>

@@ -714,9 +714,14 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   async function handleDirectHandoverConfirm(e: React.FormEvent) {
     e.preventDefault();
     if (!directHandoverTarget) return;
+    const cleanRecipient = directRecipientName.trim();
+    if (cleanRecipient.length < 2) {
+      setAdminError('يرجى كتابة اسم الطالب المستلم.');
+      return;
+    }
     setBusyId(directHandoverTarget.id);
     try {
-      await markItemReceivedDirectly(directHandoverTarget, directRecipientName || 'ولي الأمر');
+      await markItemReceivedDirectly(directHandoverTarget, cleanRecipient);
       setDirectHandoverTarget(null);
       setDirectRecipientName('');
     } catch (err) {
@@ -1019,7 +1024,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                             }`}
                           >
                             {claim.status === 'received'
-                              ? 'تم الاستلام'
+                              ? 'تم التسليم'
                               : claim.status === 'rejected'
                                 ? 'طلب مرفوض'
                                 : 'طلب جديد بانتظار التسليم'}
@@ -1086,7 +1091,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                             className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                           >
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>{isBusy ? 'جارٍ التأكيد...' : 'اعتماد التسليم (تم الاستلام)'}</span>
+                            <span>{isBusy ? 'جارٍ التأكيد...' : 'اعتماد التسليم (تم التسليم)'}</span>
                           </button>
                           <button
                             type="button"
@@ -1543,7 +1548,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-md transition-colors cursor-pointer"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>تم الاستلام</span>
+                            <span>تم التسليم</span>
                           </button>
                         ) : (
                           <button
@@ -1754,7 +1759,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-md transition-colors whitespace-nowrap cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>تم الاستلام</span>
+                                <span>تم التسليم</span>
                               </button>
                             ) : (
                               <button
@@ -2361,7 +2366,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             onSubmit={handleDirectHandoverConfirm}
             className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6 space-y-4 shadow-lg"
           >
-            <h3 className="text-lg font-bold text-slate-900">تأكيد تسليم القطعة (تم الاستلام)</h3>
+            <h3 className="text-lg font-bold text-slate-900">تأكيد تسليم القطعة (تم التسليم)</h3>
             <p className="text-xs text-slate-600">
               القطعة: <strong>{directHandoverTarget.title}</strong> (
               <span className="font-mono">{directHandoverTarget.referenceCode}</span>)
@@ -2371,13 +2376,16 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 htmlFor="direct-recipient"
                 className="block text-sm font-medium text-slate-700 mb-1.5"
               >
-                اسم المستلم أو صف الطالب (اختياري)
+                اسم الطالب المستلم <span className="text-red-600">*</span>
               </label>
               <input
                 id="direct-recipient"
                 type="text"
+                required
+                minLength={2}
                 maxLength={100}
-                placeholder="مثال: ولي أمر الطالب فيصل — الرابع 1"
+                autoFocus
+                placeholder="مثال: عمر الحازمي — الرابع 1"
                 value={directRecipientName}
                 onChange={(e) => setDirectRecipientName(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
@@ -2393,10 +2401,10 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
               </button>
               <button
                 type="submit"
-                disabled={busyId === directHandoverTarget.id}
-                className="px-5 py-2 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
+                disabled={busyId === directHandoverTarget.id || directRecipientName.trim().length < 2}
+                className="px-5 py-2 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
               >
-                تأكيد تم الاستلام
+                تأكيد تم التسليم
               </button>
             </div>
           </form>

@@ -440,7 +440,7 @@ function MojoShell() {
                       { id: 'all', label: 'الكل' },
                       { id: 'available', label: 'متاح' },
                       { id: 'claimed', label: 'قيد الطلب' },
-                      { id: 'received', label: 'تم الاستلام' },
+                      { id: 'received', label: 'تم التسليم' },
                     ] as const
                   ).map((st) => (
                     <button
@@ -552,26 +552,37 @@ function MojoShell() {
                             </button>
                           </h3>
 
-                          <div className="flex items-center justify-between text-xs pt-0.5">
-                            <span
-                              className={`inline-flex items-center gap-1.5 font-semibold ${
-                                item.status === 'available'
-                                  ? 'text-[#103576]'
-                                  : item.status === 'claimed'
-                                    ? 'text-amber-700'
-                                    : 'text-slate-500'
-                              }`}
-                            >
-                              {item.status === 'received' ? (
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              ) : (
-                                <Clock className="w-3.5 h-3.5" />
-                              )}
-                              <span>{ITEM_STATUS_LABELS[item.status]}</span>
-                            </span>
-                            <span className="font-mono tabular-nums text-slate-400">
-                              {item.foundDate}
-                            </span>
+                          <div className="space-y-1 pt-0.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span
+                                className={`inline-flex items-center gap-1.5 font-semibold ${
+                                  item.status === 'available'
+                                    ? 'text-[#103576]'
+                                    : item.status === 'claimed'
+                                      ? 'text-amber-700'
+                                      : 'text-emerald-700'
+                                }`}
+                              >
+                                {item.status === 'received' ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Clock className="w-3.5 h-3.5" />
+                                )}
+                                <span>{ITEM_STATUS_LABELS[item.status]}</span>
+                              </span>
+                              <span className="font-mono tabular-nums text-slate-400">
+                                {item.foundDate}
+                              </span>
+                            </div>
+
+                            {item.status === 'received' && item.handedOverTo ? (
+                              <p className="text-xs text-slate-700 leading-snug">
+                                <span className="text-slate-500">الطالب المستلم:</span>{' '}
+                                <span className="font-semibold text-slate-900">
+                                  {item.handedOverTo}
+                                </span>
+                              </p>
+                            ) : null}
                           </div>
                         </div>
 

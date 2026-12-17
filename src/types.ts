@@ -150,12 +150,12 @@ export const CATEGORY_LIST: { id: ItemCategory | 'all'; label: string }[] = [
 export const ITEM_STATUS_LABELS: Record<ItemStatus, string> = {
   available: 'متاح للاستلام',
   claimed: 'قيد طلب الاستلام',
-  received: 'تم الاستلام',
+  received: 'تم التسليم',
 };
 
 export const CLAIM_STATUS_LABELS: Record<ClaimStatus, string> = {
   pending: 'قيد المراجعة — بانتظار التسليم',
-  received: 'تم الاستلام',
+  received: 'تم التسليم',
   rejected: 'تم إغلاق الطلب',
 };
 
