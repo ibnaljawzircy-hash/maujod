@@ -253,7 +253,7 @@ function MojoShell() {
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                   <div className="lg:col-span-6 flex flex-col justify-center items-center text-center lg:items-start lg:text-right space-y-4 sm:space-y-5">
                     <div className="space-y-1.5">
-                      <h1 className="font-display text-slate-900 font-extrabold leading-[1.2] text-[clamp(2rem,5vw,3.5rem)] text-balance">
+                      <h1 className="font-display text-[#8142FF] font-extrabold leading-[1.2] text-[clamp(2rem,5vw,3.5rem)] text-balance">
                         منصة موجود
                       </h1>
                       <p className="font-display text-base sm:text-xl font-bold text-[#103576]">
