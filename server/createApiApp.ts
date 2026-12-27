@@ -630,7 +630,7 @@ export function createApiApp(): express.Express {
       typeof req.body?.id === 'string' && ITEM_ID_REGEX.test(req.body.id.trim())
         ? req.body.id.trim()
         : undefined;
-    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
+    const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
     const category = req.body?.category as ServerItemCategory;
     const description =
       typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 600) : '';
@@ -645,14 +645,19 @@ export function createApiApp(): express.Express {
         : '';
     const imageUrl = typeof req.body?.imageUrl === 'string' ? req.body.imageUrl.trim() : '';
 
-    if (title.length < 2) {
-      res.status(400).json({ ok: false, error: 'يرجى كتابة اسم القطعة المفقودة.' });
-      return;
-    }
     if (!VALID_CATEGORIES.has(category)) {
       res.status(400).json({ ok: false, error: 'التصنيف المختار غير صالح.' });
       return;
     }
+    const categoryDefaultTitles: Record<ServerItemCategory, string> = {
+      jackets: 'جاكيتات وملابس',
+      lunchboxes: 'لانش بوكس',
+      stationery: 'أقلام ومقالم',
+      bags: 'حقائب مدرسية',
+      bottles: 'زمزميات مياه',
+      other: 'أغراض أخرى',
+    };
+    const title = rawTitle.length >= 2 ? rawTitle : categoryDefaultTitles[category];
     if (foundLocation.length < 2) {
       res.status(400).json({ ok: false, error: 'يرجى تحديد مكان العثور على القطعة.' });
       return;

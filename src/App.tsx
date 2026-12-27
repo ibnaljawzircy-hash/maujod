@@ -532,8 +532,12 @@ function MojoShell() {
                             <span className="font-mono font-medium text-slate-700">
                               {item.referenceCode}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{CATEGORY_LABELS[item.category]}</span>
+                            {item.title !== CATEGORY_LABELS[item.category] && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{CATEGORY_LABELS[item.category]}</span>
+                              </>
+                            )}
                             <span aria-hidden="true">·</span>
                             <span className="truncate max-w-[150px]">
                               {item.foundLocation === 'داخل المدرسة' && item.description

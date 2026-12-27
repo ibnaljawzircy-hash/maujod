@@ -126,7 +126,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('claims');
 
   // Add item form state (multi-photo up to 4 images)
-  const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ItemCategory>('jackets');
   const [referenceCode, setReferenceCode] = useState(generateReferenceCode());
   const [description, setDescription] = useState('');
@@ -640,13 +639,9 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     e.preventDefault();
     setFormError('');
     setJustPublishedItem(null);
-    const cleanTitle = title.trim();
+    const autoTitle = CATEGORY_LABELS[category];
     const cleanRef = referenceCode.trim().toUpperCase();
     const cleanDesc = description.trim();
-    if (cleanTitle.length < 2) {
-      setFormError('يرجى إدخال اسم القطعة المفقودة (حرفين على الأقل).');
-      return;
-    }
     if (!/^MJ-[A-Z0-9]{3,10}$/.test(cleanRef)) {
       setFormError('يرجى توليد الرقم المرجعي أو إدخاله بصيغة صحيحة (مثال: MJ-1234).');
       return;
@@ -654,7 +649,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     setSavingItem(true);
     try {
       const created = await createLostItem({
-        title: cleanTitle,
+        title: autoTitle,
         category,
         foundLocation: 'داخل المدرسة',
         foundDate: getTodayIsoDate(),
@@ -664,7 +659,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         images: itemImages,
       });
       setJustPublishedItem(created);
-      setTitle('');
       setDescription('');
       setItemImages([PRESET_GALLERY_IMAGES[0].url]);
       setReferenceCode(generateReferenceCode());
@@ -1154,27 +1148,6 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="add-title"
-                  className="block text-sm font-medium text-slate-700 mb-1.5"
-                >
-                  اسم القطعة المفقودة <span className="text-red-600">*</span>
-                  <span className="text-xs font-normal text-slate-400 mr-1.5">(إلزامي)</span>
-                </label>
-                <input
-                  id="add-title"
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={120}
-                  placeholder="مثال: جاكيت رياضي أزرق، لانش بوكس أخضر، مقلمة أقلام..."
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576]"
-                />
-              </div>
-
               <div>
                 <label
                   htmlFor="add-category"
@@ -1281,7 +1254,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             <div className="rounded-lg overflow-hidden">
               <ItemPhotoGallery
                 images={itemImages}
-                alt={title || 'معاينة صور القطعة'}
+                alt={CATEGORY_LABELS[category] || 'معاينة صور القطعة'}
                 category={category}
                 className="[&>button]:rounded-lg [&>button]:border [&>button]:border-slate-200/80"
                 showHint
