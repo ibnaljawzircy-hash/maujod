@@ -50,7 +50,7 @@ interface AdminDashboardProps {
 
 type AdminTab = 'claims' | 'add' | 'inventory' | 'hero' | 'staff';
 
-const MAX_BULK_ITEMS = 10;
+const MAX_BULK_ITEMS = 30;
 const MAX_BULK_ITEM_IMAGES = 2;
 
 interface BulkDraftItem {
@@ -1045,13 +1045,13 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>رفع جماعي (حتى {MAX_BULK_ITEMS} أصناف معاً)</span>
+                <span>رفع جماعي (حتى {MAX_BULK_ITEMS} مفقوداً معاً)</span>
               </button>
             </div>
             <p className="text-xs text-slate-500">
               {addMode === 'single'
                 ? 'أضف قطعة واحدة مع إمكانية إرفاق حتى 4 صور لها.'
-                : `10 مسارات رفع جاهزة — كل مسار يسمح برفع صورتين وبجانبه التصنيف الافتراضي (جاكيتات وملابس).`}
+                : `${MAX_BULK_ITEMS} مسار رفع جاهز — كل مسار يسمح برفع صورتين وبجانبه التصنيف الافتراضي (جاكيتات وملابس).`}
             </p>
           </div>
 
@@ -1066,10 +1066,10 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h2 className="text-lg font-bold text-slate-900">
-                        الرفع الجماعي ({MAX_BULK_ITEMS} مسارات رفع)
+                        الرفع الجماعي ({MAX_BULK_ITEMS} مسار رفع)
                       </h2>
                       <p className="text-xs text-slate-500 mt-1">
-                        ارفع صورة أو صورتين في أي مسار من المسارات العشرة، وعدّل التصنيف بجانبه عند الحاجة، ثم اضغط نشر ليُحفظ الجميع مباشرة في قاعدة البيانات.
+                        ارفع صورة أو صورتين في أي مسار من المسارات الـ {MAX_BULK_ITEMS}، وعدّل التصنيف بجانبه عند الحاجة، ثم اضغط نشر ليُحفظ الجميع مباشرة في قاعدة البيانات.
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

@@ -629,8 +629,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     if (inputs.length === 0) {
       throw new Error('يرجى إضافة صنف واحد على الأقل قبل النشر.');
     }
-    if (inputs.length > 10) {
-      throw new Error('الحد الأقصى للرفع الجماعي في المرة الواحدة هو 10 أصناف.');
+    if (inputs.length > 30) {
+      throw new Error('الحد الأقصى للرفع الجماعي في المرة الواحدة هو 30 صنفاً.');
     }
 
     const createdByLabel = isAdmin ? 'إدارة المدرسة' : mgmtSession.name;
