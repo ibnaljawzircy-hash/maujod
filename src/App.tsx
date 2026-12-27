@@ -98,13 +98,6 @@ function MojoShell() {
     }, 30);
   }
 
-  function openHowItWorksSection() {
-    setView('home');
-    window.setTimeout(() => {
-      document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-    }, 30);
-  }
-
   function handleOpenPhoneModal(subtitle?: string) {
     setPhoneModalSubtitle(subtitle);
     setPhoneModalOpen(true);
@@ -159,13 +152,6 @@ function MojoShell() {
             </button>
             <button
               type="button"
-              onClick={openHowItWorksSection}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              طريقة الاستلام
-            </button>
-            <button
-              type="button"
               onClick={() => setView('claims')}
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 view === 'claims' ? 'text-slate-900 underline underline-offset-8 decoration-[#103576] decoration-2' : ''
@@ -200,7 +186,7 @@ function MojoShell() {
         {/* Compact mobile navigation row (within 15% mobile sticky cap) */}
         <nav
           aria-label="التنقل على الجوال"
-          className="md:hidden border-t border-slate-100 px-2 py-2 grid grid-cols-4 text-center text-xs font-medium text-slate-600"
+          className="md:hidden border-t border-slate-100 px-2 py-2 grid grid-cols-3 text-center text-xs font-medium text-slate-600"
         >
           <button
             type="button"
@@ -208,13 +194,6 @@ function MojoShell() {
             className={`py-1 whitespace-nowrap ${view === 'home' ? 'text-[#103576] font-bold' : ''}`}
           >
             المفقودات
-          </button>
-          <button
-            type="button"
-            onClick={openHowItWorksSection}
-            className="py-1 whitespace-nowrap"
-          >
-            طريقة الاستلام
           </button>
           <button
             type="button"
@@ -271,13 +250,6 @@ function MojoShell() {
                       >
                         <span>تصفح المفقودات الآن</span>
                         <ArrowUpLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setView('admin')}
-                        className="px-5 py-3 text-sm font-medium text-slate-700 hover:text-slate-900 bg-slate-100 sm:bg-transparent hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        إدارة المدرسة ونشر قطعة
                       </button>
                     </div>
                   </div>
