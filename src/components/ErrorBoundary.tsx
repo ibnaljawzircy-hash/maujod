@@ -1,9 +1,8 @@
 import React from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
 
 interface ErrorBoundaryState {
   hasError: boolean;
-  errorMessage: string;
+  message: string;
 }
 
 export class ErrorBoundary extends React.Component<
@@ -12,41 +11,38 @@ export class ErrorBoundary extends React.Component<
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, errorMessage: '' };
+    this.state = { hasError: false, message: '' };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      errorMessage: error.message || 'حدث خطأ غير متوقع في المنصة.',
+      message: error?.message || 'حدث خطأ غير متوقع في المنصة.',
     };
   }
 
-  componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('Mojo ErrorBoundary:', error, info);
+  componentDidCatch(error: Error) {
+    console.error('Application ErrorBoundary:', error);
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-8 text-center">
-            <div className="w-12 h-12 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center mx-auto mb-4">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <h1 className="text-xl font-bold text-slate-900 mb-2">
-              تعذر تحميل البيانات حالياً
-            </h1>
-            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-              يرجى إعادة تحميل الصفحة أو التحقق من تسجيل الدخول والصلاحيات.
+        <div
+          dir="rtl"
+          className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-6 text-right"
+        >
+          <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+            <h1 className="text-lg font-bold text-slate-900">حدث خطأ أثناء تحميل البيانات</h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              يرجى إعادة تحميل الصفحة أو التأكد من صلاحية حسابك والاتصال بالإنترنت.
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
+              className="px-5 py-2.5 text-sm font-medium text-white bg-[#103576] hover:bg-[#0B2554] rounded-lg transition-colors cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4" />
-              <span>إعادة تحميل الصفحة</span>
+              إعادة تحميل المنصة
             </button>
           </div>
         </div>

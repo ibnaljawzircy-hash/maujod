@@ -14,6 +14,13 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidStaffEmailId(id) {
+      return id is string
+        && id.size() >= 5
+        && id.size() <= 120
+        && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -31,7 +38,9 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'ibnaljawzircy@gmail.com';
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'ibnaljawzircy@gmail.com';
     }
 
     function isAdmin() {
@@ -42,8 +51,10 @@ service cloud.firestore {
 
     function isActiveStaff() {
       return isVerified()
-        && exists(/databases/$(database)/documents/staffMembers/$(request.auth.uid))
-        && get(/databases/$(database)/documents/staffMembers/$(request.auth.uid)).data.active == true;
+        && request.auth.token.email is string
+        && isValidStaffEmailId(request.auth.token.email.lower())
+        && exists(/databases/$(database)/documents/staffMembers/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/staffMembers/$(request.auth.token.email.lower())).data.active == true;
     }
 
     function isManagement() {
@@ -87,18 +98,11 @@ service cloud.firestore {
     }
 
     function isValidStaffMember(data) {
-      return data.keys().hasAll([
-          'name', 'normalizedName', 'accessCode', 'phone', 'active', 'tokenVersion', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'name', 'normalizedName', 'accessCode', 'phone', 'active', 'tokenVersion', 'createdAt', 'updatedAt'
-        ])
+      return data.keys().hasAll(['name', 'email', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'email', 'active', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
-        && data.normalizedName is string && data.normalizedName.size() >= 2 && data.normalizedName.size() <= 100
-        && data.accessCode is string && data.accessCode.size() >= 4 && data.accessCode.size() <= 100
-        && data.phone is string && data.phone.size() <= 16
+        && isValidStaffEmailId(data.email)
         && data.active is bool
-        && data.tokenVersion is int && data.tokenVersion >= 1
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -194,7 +198,16 @@ service cloud.firestore {
     function isStaffItemUpdate() {
       return isActiveStaff()
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'activeClaimId', 'claimedByUid', 'handedOverTo', 'hidden', 'imageUrl', 'images', 'updatedAt'
+          'title', 'category', 'description', 'foundLocation',
+          'status', 'activeClaimId', 'claimedByUid', 'handedOverTo',
+          'hidden', 'imageUrl', 'images', 'updatedAt'
+        ]);
+    }
+
+    function isStaffSiteSettingsUpdate() {
+      return isActiveStaff()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'heroImageUrl', 'demosPermanentlyDeleted', 'updatedAt'
         ]);
     }
 
@@ -256,23 +269,30 @@ service cloud.firestore {
       allow delete: if isValidId(adminId) && isAdmin();
     }
 
-    // 3. Delegated School Team Registry (Strictly Admin-Isolated: contains admin-managed accessCode)
+    // 3. Delegated School Team Registry (Email-keyed Google accounts, managed exclusively by Admin)
     match /staffMembers/{staffId} {
-      allow get: if isValidId(staffId) && isAdmin();
-      allow list: if isBootstrappedAdmin() || (isVerified() && isAdmin());
+      allow get: if isVerified()
+        && isValidStaffEmailId(staffId)
+        && (
+          isAdmin() ||
+          (request.auth.token.email is string && staffId == request.auth.token.email.lower())
+        );
+      allow list: if isVerified() && isAdmin();
       allow create: if isVerified()
-        && isValidId(staffId)
+        && isValidStaffEmailId(staffId)
         && isValidStaffMember(incoming())
+        && incoming().email == staffId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && isAdmin();
       allow update: if isValidStaffMember(incoming())
         && isVerified()
-        && isValidId(staffId)
+        && isValidStaffEmailId(staffId)
+        && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && isAdmin();
-      allow delete: if isValidId(staffId) && isAdmin();
+      allow delete: if isValidStaffEmailId(staffId) && isAdmin();
     }
 
     // 4. Public School Lost Items Catalog (Zero PII; hidden items restricted to management)
@@ -301,7 +321,7 @@ service cloud.firestore {
             existing().status != 'received' && isParentSubmitClaimOnItem()
           )
         );
-      allow delete: if isValidId(itemId) && isAdmin();
+      allow delete: if isValidId(itemId) && isManagement();
     }
 
     // 5. Pickup Claim Requests (PII Isolated: parentPhone, parentName, studentName)
@@ -348,7 +368,7 @@ service cloud.firestore {
         && settingId == 'public'
         && isValidSiteSettings(incoming())
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && isManagement();
       allow update: if isValidSiteSettings(incoming())
         && isVerified()
         && isValidId(settingId)
@@ -356,6 +376,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
+          isStaffSiteSettingsUpdate() ||
           isIncrementVisitAction() ||
           isSubmitStarRatingAction()
         );

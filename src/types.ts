@@ -119,11 +119,8 @@ export interface AdminAuthStatus {
 export interface StaffMember {
   id: string;
   name: string;
-  phone: string;
-  accessCode: string;
+  email: string;
   active: boolean;
-  tokenVersion?: number;
-  needsPasswordSetup: boolean;
   createdAt: string;
   updatedAt: string;
 }

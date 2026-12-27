@@ -8,14 +8,42 @@ import React, {
   useState,
 } from 'react';
 import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
+import {
+  checkIsFirestoreAdmin,
+  createLostItemInFirestore,
+  createStaffMemberInFirestore,
+  deleteAllDemoItemsInFirestore,
+  deleteLostItemInFirestore,
+  deleteStaffMemberInFirestore,
+  incrementCloudVisitIfSignedIn,
+  markLostItemReceivedInFirestore,
+  normalizeStaffEmail,
+  reopenLostItemInFirestore,
+  resolveClaimInFirestore,
+  saveHeroImageInFirestore,
+  seedStarterItemsInFirestore,
+  submitCloudStarRatingIfSignedIn,
+  subscribeAllClaimsForAdmin,
+  subscribeAllLostItemsForAdmin,
+  subscribeOwnStaffStatus,
   subscribePublicLostItems,
   subscribePublicSiteSettings,
+  subscribeStaffMembersForAdmin,
+  updateLostItemPhotosInFirestore,
+  updateLostItemVisibilityInFirestore,
+  updateStaffActiveInFirestore,
   type CloudSiteSettings,
 } from '../services/firestoreService';
 import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
   getItemImages,
   HERO_IMAGE_URL,
-  type AdminAuthStatus,
   type AdminClaimRecord,
   type ItemCategory,
   type LostItem,
@@ -43,41 +71,29 @@ interface SubmitClaimInput {
 }
 
 interface MojoContextValue {
-  // Management (Passcode-only Admin + Full-Permission Team Accounts)
+  // Firebase Google Management Auth (Admin + Authorized Google Team Members)
+  authReady: boolean;
   mgmtSession: ManagementSession | null;
   isAdmin: boolean;
   isStaff: boolean;
   isManagement: boolean;
-  adminAuthStatus: AdminAuthStatus | null;
-  refreshAdminStatus: () => Promise<void>;
-  setupInitialAdminPassword: (password: string) => Promise<void>;
-  loginAdmin: (password: string) => Promise<void>;
-  loginStaffByName: (studentName: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  signOutManagement: () => Promise<void>;
   staffRevokedMessage: string;
   clearStaffRevokedMessage: () => void;
-  changeOwnPassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  signOutManagement: () => void;
 
-  // Admin-only Team Account Management
+  // Admin-only Team Account Management (Permanent Firestore)
   staffList: StaffMember[];
-  addStaffMember: (input: {
-    name: string;
-    password: string;
-    digitsAfter966?: string;
-  }) => Promise<void>;
-  toggleStaffActive: (id: string, active: boolean) => Promise<void>;
-  resetStaffPassword: (
-    id: string,
-    opts: { newPassword?: string; resetToFirstLogin?: boolean },
-  ) => Promise<void>;
-  deleteStaffMember: (id: string) => Promise<void>;
+  addStaffMember: (input: { name: string; email: string }) => Promise<void>;
+  toggleStaffActive: (emailId: string, active: boolean) => Promise<void>;
+  deleteStaffMember: (emailId: string) => Promise<void>;
 
-  // Student / Parent Phone Session (Zero PII)
+  // Student / Parent Phone Session (Zero PII, 256-student roster)
   phoneAuthenticated: boolean;
   verifySchoolPhone: (digitsAfter966: string) => Promise<void>;
   signOutPhone: () => void;
 
-  // Catalog & Claims (Full permissions for both Admin and Active Team)
+  // Permanent Firestore Catalog & Claims (Full permissions for both Admin and Active Team)
   items: LostItem[];
   adminItems: LostItem[];
   itemsLoading: boolean;
@@ -94,7 +110,7 @@ interface MojoContextValue {
   markClaimReceived: (claim: AdminClaimRecord, adminNote: string) => Promise<void>;
   rejectClaimRequest: (claim: AdminClaimRecord, adminNote: string) => Promise<void>;
 
-  // Site Settings, Metrics & Demo Management
+  // Site Settings, Metrics & Demo Management (Permanent Firestore)
   heroImageUrl: string;
   isDefaultHeroImage: boolean;
   demosPermanentlyDeleted: boolean;
@@ -116,7 +132,7 @@ async function parseJsonResponse<T>(resp: Response): Promise<T> {
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new Error('تعذر الاتصال بخادم المنصة. يرجى التأكد من تفعيل مسار /api وإعادة المحاولة.');
+    throw new Error('تعذر الاتصال بخادم المنصة. يرجى إعادة المحاولة.');
   }
 }
 
@@ -125,133 +141,92 @@ function computeAvg(sum: number, count: number): number {
   return Math.round((sum / count) * 10) / 10;
 }
 
-function itemTimestampToIso(val: LostItem['createdAt']): string {
-  if (!val) return '';
-  if (typeof val === 'string') return val;
-  if (typeof val === 'object' && 'toDate' in val && typeof val.toDate === 'function') {
-    return val.toDate().toISOString();
+function translateFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.';
   }
-  return '';
+  if (code === 'auth/popup-blocked') {
+    return 'قام المتصفح بحظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة وإعادة المحاولة.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return `النطاق الحالي (${host}) غير مضاف ضمن النطاقات المصرح بها (Authorized domains) في Firebase Authentication. أضفه من لوحة Firebase ثم أعد المحاولة.`;
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'تعذر الاتصال بخوادم Google. يرجى التحقق من اتصال الإنترنت.';
+  }
+  return err instanceof Error ? err.message : 'تعذر تسجيل الدخول بحساب Google.';
 }
 
-function toItemSnapshotPayload(item: LostItem) {
-  const imgs = getItemImages(item);
-  return {
-    title: item.title,
-    category: item.category,
-    description: item.description,
-    foundLocation: item.foundLocation || 'داخل المدرسة',
-    foundDate: item.foundDate,
-    referenceCode: item.referenceCode,
-    imageUrl: imgs[0] ?? item.imageUrl ?? '',
-    images: imgs,
-    status: item.status,
-    handedOverTo: item.handedOverTo || '',
-    createdByLabel: item.createdByLabel || 'إدارة المدرسة',
-    isDemo: item.isDemo === true,
-    hidden: item.hidden === true,
-    createdAt: itemTimestampToIso(item.createdAt) || undefined,
-  };
-}
-
-function mergeLostItemLists(
-  cloudList: LostItem[],
-  apiList: LostItem[],
-  opts: { excludeApiDemos: boolean; publicOnly: boolean },
-): LostItem[] {
-  const byId = new Map<string, LostItem>();
-  for (const item of cloudList) {
-    byId.set(item.id, item);
+function extractFriendlyFirestoreError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  const raw = err.message || '';
+  if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
+    return 'لا تملك صلاحية كافية لتنفيذ هذا الإجراء في قاعدة البيانات. تأكد من الدخول بحساب الإدارة أو حساب فريق عمل مفعّل.';
   }
-  for (const apiItem of apiList) {
-    if (opts.excludeApiDemos && apiItem.isDemo) continue;
-    const existing = byId.get(apiItem.id);
-    if (!existing) {
-      byId.set(apiItem.id, apiItem);
-      continue;
-    }
-    const apiUpdated = itemTimestampToIso(apiItem.updatedAt);
-    const cloudUpdated = itemTimestampToIso(existing.updatedAt);
-    if (apiUpdated && (!cloudUpdated || apiUpdated > cloudUpdated)) {
-      byId.set(apiItem.id, apiItem);
+  if (raw.includes('Quota exceeded')) {
+    return 'تم بلوغ الحد اليومي المجاني لقاعدة البيانات. سيُعاد تفعيل الحصة تلقائياً غداً.';
+  }
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed.error?.includes('Missing or insufficient permissions')) {
+        return 'لا تملك صلاحية كافية لتنفيذ هذا الإجراء في قاعدة البيانات.';
+      }
+      if (parsed.error) return parsed.error;
+    } catch {
+      // fall through
     }
   }
-  const merged = Array.from(byId.values()).filter((item) =>
-    opts.publicOnly ? item.hidden !== true : true,
-  );
-  return merged.sort((a, b) =>
-    itemTimestampToIso(b.createdAt).localeCompare(itemTimestampToIso(a.createdAt)),
-  );
+  return raw || fallback;
 }
 
 export function MojoProvider({ children }: { children: React.ReactNode }) {
-  // Strictly held in React state memory (never localStorage or sessionStorage)
-  const [phoneToken, setPhoneToken] = useState<string | null>(null);
-  const [mgmtToken, setMgmtToken] = useState<string | null>(null);
+  // Firebase Google Auth state
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [mgmtSession, setMgmtSession] = useState<ManagementSession | null>(null);
-  const [adminAuthStatus, setAdminAuthStatus] = useState<AdminAuthStatus | null>(null);
-
-  // Read-only Cloud Firestore public catalog & settings (keeps any existing cloud records visible)
-  const [cloudPublicItems, setCloudPublicItems] = useState<LostItem[]>([]);
-  const [cloudSettings, setCloudSettings] = useState<CloudSiteSettings | null>(null);
-  const [cloudPublicLoaded, setCloudPublicLoaded] = useState(false);
-
-  // Server API state (items, multi-photos, claims, team accounts, settings)
-  const [apiItems, setApiItems] = useState<LostItem[]>([]);
-  const [apiAdminItems, setApiAdminItems] = useState<LostItem[]>([]);
-  const [allClaims, setAllClaims] = useState<AdminClaimRecord[]>([]);
-  const [apiLoading, setApiLoading] = useState(true);
-  const [myClaims, setMyClaims] = useState<StudentClaimSummary[]>([]);
-  const [rosterStats, setRosterStats] = useState<RosterStats | null>(null);
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [staffRevokedMessage, setStaffRevokedMessage] = useState('');
 
-  const [apiHeroImageUrl, setApiHeroImageUrl] = useState<string>(HERO_IMAGE_URL);
-  const [apiDemosDeleted, setApiDemosDeleted] = useState<boolean>(false);
+  // Permanent Cloud Firestore state (Single Source of Truth)
+  const [cloudPublicItems, setCloudPublicItems] = useState<LostItem[]>([]);
+  const [cloudAdminItems, setCloudAdminItems] = useState<LostItem[]>([]);
+  const [cloudClaims, setCloudClaims] = useState<AdminClaimRecord[]>([]);
+  const [cloudSettings, setCloudSettings] = useState<CloudSiteSettings | null>(null);
+  const [cloudPublicLoaded, setCloudPublicLoaded] = useState(false);
+  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+
+  // Student / Parent Phone Session (strictly in React memory, never localStorage)
+  const [phoneToken, setPhoneToken] = useState<string | null>(null);
+  const [myClaims, setMyClaims] = useState<StudentClaimSummary[]>([]);
+  const [rosterStats, setRosterStats] = useState<RosterStats | null>(null);
+
+  // Best-effort aggregate metric fallbacks for anonymous visitors
   const [apiVisitCount, setApiVisitCount] = useState<number>(0);
   const [apiRatingCount, setApiRatingCount] = useState<number>(0);
   const [apiRatingAverage, setApiRatingAverage] = useState<number>(0);
   const [userRating, setUserRating] = useState<number | null>(null);
 
   const visitRecordedRef = useRef(false);
+  const cloudVisitSyncedRef = useRef(false);
 
   const isAdmin = mgmtSession?.role === 'admin';
   const isStaff = mgmtSession?.role === 'staff';
-  const isManagement = Boolean(mgmtSession && mgmtToken);
+  const isManagement = Boolean(mgmtSession && firebaseUser);
   const phoneAuthenticated = Boolean(phoneToken);
 
-  const excludeApiDemos =
-    (cloudSettings !== null && cloudSettings.demosPermanentlyDeleted) ||
-    apiDemosDeleted ||
-    cloudPublicItems.length > 0;
+  const items = cloudPublicItems;
+  const adminItems = isManagement ? cloudAdminItems : cloudPublicItems;
+  const itemsLoading = !cloudPublicLoaded;
 
-  const items = useMemo(
-    () =>
-      mergeLostItemLists(cloudPublicItems, apiItems, {
-        excludeApiDemos,
-        publicOnly: true,
-      }),
-    [cloudPublicItems, apiItems, excludeApiDemos],
-  );
-
-  const adminItems = useMemo(
-    () =>
-      mergeLostItemLists(cloudPublicItems, apiAdminItems, {
-        excludeApiDemos,
-        publicOnly: false,
-      }),
-    [cloudPublicItems, apiAdminItems, excludeApiDemos],
-  );
-
-  const itemsLoading = !cloudPublicLoaded && apiLoading;
-
-  const heroImageUrl =
-    apiHeroImageUrl && apiHeroImageUrl !== HERO_IMAGE_URL
-      ? apiHeroImageUrl
-      : cloudSettings?.heroImageUrl || apiHeroImageUrl || HERO_IMAGE_URL;
+  const heroImageUrl = cloudSettings?.heroImageUrl || HERO_IMAGE_URL;
   const isDefaultHeroImage = heroImageUrl === HERO_IMAGE_URL;
-  const demosPermanentlyDeleted =
-    apiDemosDeleted || (cloudSettings !== null && cloudSettings.demosPermanentlyDeleted);
+  const demosPermanentlyDeleted = cloudSettings?.demosPermanentlyDeleted === true;
   const visitCount = Math.max(cloudSettings?.visitCount ?? 0, apiVisitCount);
   const ratingCount = Math.max(cloudSettings?.ratingCount ?? 0, apiRatingCount);
   const ratingAverage =
@@ -259,17 +234,123 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       ? computeAvg(cloudSettings.ratingSum, cloudSettings.ratingCount)
       : apiRatingAverage;
 
-  const clearManagementSession = useCallback(() => {
-    setMgmtToken(null);
-    setMgmtSession(null);
-    setAllClaims([]);
-    setApiAdminItems([]);
-    setRosterStats(null);
-    setStaffList([]);
+  // ---------------------------------------------------------------------------
+  // 1. FIREBASE AUTH READINESS GATE + LIVE RBAC ROLE RESOLUTION
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    let activeRoleUnsub: (() => void) | null = null;
+    let cancelled = false;
+
+    const unsubAuth = onAuthStateChanged(auth, async (user) => {
+      if (activeRoleUnsub) {
+        activeRoleUnsub();
+        activeRoleUnsub = null;
+      }
+
+      if (!user) {
+        if (!cancelled) {
+          setFirebaseUser(null);
+          setMgmtSession(null);
+          setCloudAdminItems([]);
+          setCloudClaims([]);
+          setStaffList([]);
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      setFirebaseUser(user);
+
+      if (!user.email || !user.emailVerified) {
+        if (!cancelled) {
+          setMgmtSession(null);
+          setStaffRevokedMessage('يجب استخدام حساب Google موثّق بالبريد الإلكتروني للدخول إلى الإدارة.');
+          setAuthReady(true);
+        }
+        void signOut(auth);
+        return;
+      }
+
+      const email = normalizeStaffEmail(user.email);
+
+      if (email === BOOTSTRAPPED_ADMIN_EMAIL) {
+        if (!cancelled) {
+          setMgmtSession({
+            role: 'admin',
+            id: user.uid,
+            name: user.displayName || 'إدارة المدرسة',
+            identifier: email,
+          });
+          setStaffRevokedMessage('');
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      const isExtraAdmin = await checkIsFirestoreAdmin(user.uid);
+      if (cancelled) return;
+
+      if (isExtraAdmin) {
+        setMgmtSession({
+          role: 'admin',
+          id: user.uid,
+          name: user.displayName || 'إدارة المدرسة',
+          identifier: email,
+        });
+        setStaffRevokedMessage('');
+        setAuthReady(true);
+        return;
+      }
+
+      // Live subscription to the user's own staffMembers/{email} document
+      activeRoleUnsub = subscribeOwnStaffStatus(
+        email,
+        (member) => {
+          if (cancelled) return;
+          if (member && member.active) {
+            setMgmtSession({
+              role: 'staff',
+              id: member.email,
+              name: member.name || user.displayName || 'فريق العمل',
+              identifier: member.email,
+            });
+            setStaffRevokedMessage('');
+            setAuthReady(true);
+          } else {
+            setMgmtSession(null);
+            setCloudAdminItems([]);
+            setCloudClaims([]);
+            setStaffList([]);
+            setStaffRevokedMessage(
+              member && !member.active
+                ? 'تم إيقاف صلاحية حساب فريق العمل مؤقتاً من قبل إدارة المدرسة.'
+                : `الحساب (${email}) غير مصرح له بالدخول للوحة الإدارة. يرجى استخدام حساب إدارة المدرسة أو طلب إضافة بريدك من الإدارة.`,
+            );
+            setAuthReady(true);
+            void signOut(auth);
+          }
+        },
+        () => {
+          if (cancelled) return;
+          setMgmtSession(null);
+          setStaffRevokedMessage(
+            `الحساب (${email}) غير مصرح له بالدخول للوحة الإدارة. يرجى استخدام حساب إدارة المدرسة أو طلب إضافة بريدك من الإدارة.`,
+          );
+          setAuthReady(true);
+          void signOut(auth);
+        },
+      );
+    });
+
+    return () => {
+      cancelled = true;
+      if (activeRoleUnsub) activeRoleUnsub();
+      unsubAuth();
+    };
   }, []);
 
   // ---------------------------------------------------------------------------
-  // READ-ONLY PUBLIC CLOUD CATALOG SUBSCRIPTION
+  // 2. PUBLIC FIRESTORE SUBSCRIPTIONS (ALWAYS LIVE)
   // ---------------------------------------------------------------------------
   useEffect(() => {
     const unsubItems = subscribePublicLostItems(
@@ -287,7 +368,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
         setCloudSettings(settings);
       },
       () => {
-        // Keep server API settings fallback active
+        // Keep defaults if settings doc not yet initialized
       },
     );
 
@@ -298,71 +379,109 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ---------------------------------------------------------------------------
-  // SERVER API FETCHERS
+  // 3. AUTHENTICATED MANAGEMENT FIRESTORE SUBSCRIPTIONS (ADMIN + ACTIVE STAFF)
   // ---------------------------------------------------------------------------
-  const fetchItems = useCallback(async () => {
-    try {
-      const resp = await fetch('/api/items');
-      if (!resp.ok) return;
-      const data = (await resp.json()) as { items?: LostItem[] };
-      if (Array.isArray(data.items)) {
-        setApiItems(data.items);
-      }
-    } catch {
-      // ignore transient network error
-    } finally {
-      setApiLoading(false);
+  useEffect(() => {
+    if (!authReady || !isManagement) {
+      setCloudAdminItems([]);
+      setCloudClaims([]);
+      return;
     }
-  }, []);
 
-  const fetchSiteSettings = useCallback(async () => {
-    try {
-      const resp = await fetch('/api/settings');
-      if (!resp.ok) return;
-      const data = (await resp.json()) as {
-        heroImageUrl?: string;
-        demosPermanentlyDeleted?: boolean;
-        visitCount?: number;
-        ratingCount?: number;
-        ratingAverage?: number;
-      };
-      if (typeof data.heroImageUrl === 'string' && data.heroImageUrl.trim()) {
-        setApiHeroImageUrl(data.heroImageUrl);
-      }
-      if (typeof data.demosPermanentlyDeleted === 'boolean') {
-        setApiDemosDeleted(data.demosPermanentlyDeleted);
-      }
-      if (typeof data.visitCount === 'number') {
-        setApiVisitCount(data.visitCount);
-      }
-      if (typeof data.ratingCount === 'number') {
-        setApiRatingCount(data.ratingCount);
-      }
-      if (typeof data.ratingAverage === 'number') {
-        setApiRatingAverage(data.ratingAverage);
-      }
-    } catch {
-      // ignore transient error
+    const unsubAllItems = subscribeAllLostItemsForAdmin(
+      (docs) => setCloudAdminItems(docs),
+      () => {
+        // Ignore transient disconnect
+      },
+    );
+
+    const unsubClaims = subscribeAllClaimsForAdmin(
+      (docs) => setCloudClaims(docs),
+      () => {
+        // Ignore transient disconnect
+      },
+    );
+
+    return () => {
+      unsubAllItems();
+      unsubClaims();
+    };
+  }, [authReady, isManagement]);
+
+  useEffect(() => {
+    if (!authReady || !isAdmin) {
+      setStaffList([]);
+      return;
     }
-  }, []);
 
-  const fetchAdminStatus = useCallback(async () => {
-    try {
-      const resp = await fetch(`/api/auth/admin/status?t=${Date.now()}`, { cache: 'no-store' });
-      if (!resp.ok) return;
-      const data = await parseJsonResponse<{
-        setupRequired?: boolean;
-        envManaged?: boolean;
-      }>(resp);
-      setAdminAuthStatus({
-        setupRequired: Boolean(data.setupRequired),
-        envManaged: Boolean(data.envManaged),
+    const unsubStaff = subscribeStaffMembersForAdmin(
+      (members) => setStaffList(members),
+      () => {
+        // Ignore transient disconnect
+      },
+    );
+
+    return () => {
+      unsubStaff();
+    };
+  }, [authReady, isAdmin]);
+
+  // Best-effort cloud visit increment when signed in with Google
+  useEffect(() => {
+    if (!firebaseUser || cloudVisitSyncedRef.current) return;
+    cloudVisitSyncedRef.current = true;
+    void incrementCloudVisitIfSignedIn();
+  }, [firebaseUser]);
+
+  // Non-PII roster count + aggregate visit counter fallback
+  useEffect(() => {
+    fetch('/api/roster/stats')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { rosterStats?: RosterStats } | null) => {
+        if (data?.rosterStats) setRosterStats(data.rosterStats);
+      })
+      .catch(() => {
+        // non-blocking
       });
-    } catch {
-      // ignore transient error
+
+    fetch('/api/settings')
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            visitCount?: number;
+            ratingCount?: number;
+            ratingAverage?: number;
+          } | null,
+        ) => {
+          if (!data) return;
+          if (typeof data.visitCount === 'number') setApiVisitCount(data.visitCount);
+          if (typeof data.ratingCount === 'number') setApiRatingCount(data.ratingCount);
+          if (typeof data.ratingAverage === 'number') setApiRatingAverage(data.ratingAverage);
+        },
+      )
+      .catch(() => {
+        // non-blocking
+      });
+
+    if (!visitRecordedRef.current) {
+      visitRecordedRef.current = true;
+      fetch('/api/metrics/visit', { method: 'POST' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { visitCount?: number } | null) => {
+          if (data && typeof data.visitCount === 'number') {
+            setApiVisitCount(data.visitCount);
+          }
+        })
+        .catch(() => {
+          // non-blocking
+        });
     }
   }, []);
 
+  // ---------------------------------------------------------------------------
+  // 4. STUDENT / PARENT PHONE SESSION (256-STUDENT ROSTER)
+  // ---------------------------------------------------------------------------
   const fetchMyClaims = useCallback(async (token: string) => {
     try {
       const resp = await fetch('/api/claims/mine', {
@@ -381,74 +500,6 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const fetchManagementData = useCallback(
-    async (token: string, role: 'admin' | 'staff') => {
-      try {
-        const [claimsResp, itemsResp] = await Promise.all([
-          fetch('/api/admin/claims', {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          fetch('/api/admin/items', {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-        ]);
-        if (claimsResp.status === 401 || itemsResp.status === 401) {
-          setMgmtToken(null);
-          setMgmtSession(null);
-          return;
-        }
-        if (claimsResp.ok) {
-          const data = (await claimsResp.json()) as {
-            claims?: AdminClaimRecord[];
-            rosterStats?: RosterStats;
-          };
-          setAllClaims(data.claims ?? []);
-          if (data.rosterStats) setRosterStats(data.rosterStats);
-        }
-        if (itemsResp.ok) {
-          const itemsData = (await itemsResp.json()) as { items?: LostItem[] };
-          if (Array.isArray(itemsData.items)) {
-            setApiAdminItems(itemsData.items);
-          }
-        }
-
-        if (role === 'admin') {
-          const staffResp = await fetch('/api/admin/staff', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (staffResp.ok) {
-            const staffData = (await staffResp.json()) as { staff?: StaffMember[] };
-            setStaffList(staffData.staff ?? []);
-          }
-        }
-      } catch {
-        // ignore transient network error
-      }
-    },
-    [],
-  );
-
-  // Initial load + visit counter
-  useEffect(() => {
-    void fetchItems();
-    void fetchSiteSettings();
-    void fetchAdminStatus();
-
-    if (!visitRecordedRef.current) {
-      visitRecordedRef.current = true;
-      fetch('/api/metrics/visit', { method: 'POST' })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { visitCount?: number } | null) => {
-          if (data && typeof data.visitCount === 'number') {
-            setApiVisitCount(data.visitCount);
-          }
-        })
-        .catch(() => {
-          // ignore transient network error
-        });
-    }
-  }, [fetchItems, fetchSiteSettings, fetchAdminStatus]);
-
   useEffect(() => {
     if (!phoneToken) {
       setMyClaims([]);
@@ -457,37 +508,6 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     void fetchMyClaims(phoneToken);
   }, [phoneToken, fetchMyClaims]);
 
-  useEffect(() => {
-    if (!mgmtToken || !mgmtSession) return;
-    void fetchManagementData(mgmtToken, mgmtSession.role);
-  }, [mgmtToken, mgmtSession, fetchManagementData]);
-
-  // Live permission enforcement: verify active team session every 15s
-  useEffect(() => {
-    if (!mgmtToken || mgmtSession?.role !== 'staff') return;
-    const timer = window.setInterval(async () => {
-      try {
-        const resp = await fetch('/api/mgmt/session', {
-          headers: { Authorization: `Bearer ${mgmtToken}` },
-          cache: 'no-store',
-        });
-        if (resp.status === 401) {
-          setMgmtToken(null);
-          setMgmtSession(null);
-          setStaffRevokedMessage(
-            'تم إيقاف صلاحية حساب فريق العمل أو تحديث الرقم السري من قبل الإدارة.',
-          );
-        }
-      } catch {
-        // Ignore transient network drop
-      }
-    }, 15_000);
-    return () => window.clearInterval(timer);
-  }, [mgmtToken, mgmtSession]);
-
-  // =========================================================================
-  // STUDENT PHONE AUTH
-  // =========================================================================
   async function verifySchoolPhone(digitsAfter966: string): Promise<void> {
     const resp = await fetch('/api/phone/verify', {
       method: 'POST',
@@ -508,208 +528,69 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     setMyClaims([]);
   }
 
-  // =========================================================================
-  // ADMIN (PASSCODE ONLY) & TEAM AUTH
-  // =========================================================================
-  async function setupInitialAdminPassword(password: string): Promise<void> {
-    const resp = await fetch('/api/auth/admin/setup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      token?: string;
-      session?: ManagementSession;
-      error?: string;
-      alreadyConfigured?: boolean;
-    }>(resp);
-    if (data.alreadyConfigured || resp.status === 409) {
-      setAdminAuthStatus((prev) => ({
-        setupRequired: false,
-        envManaged: prev?.envManaged ?? false,
-      }));
-      void fetchAdminStatus();
-    }
-    if (!resp.ok || !data.ok || !data.token || !data.session) {
-      throw new Error(data.error || 'تعذر تفعيل الرقم السري للإدارة.');
-    }
-    setMgmtToken(data.token);
-    setMgmtSession(data.session);
-    void fetchAdminStatus();
-  }
-
-  async function loginAdmin(password: string): Promise<void> {
-    const resp = await fetch('/api/auth/admin/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      token?: string;
-      session?: ManagementSession;
-      error?: string;
-      setupRequired?: boolean;
-    }>(resp);
-    if (data.setupRequired) {
-      setAdminAuthStatus({
-        setupRequired: true,
-        envManaged: false,
-      });
-      void fetchAdminStatus();
-    }
-    if (!resp.ok || !data.ok || !data.token || !data.session) {
-      throw new Error(data.error || 'الرقم السري غير صحيح.');
-    }
-    setMgmtToken(data.token);
-    setMgmtSession(data.session);
-  }
-
-  async function loginStaffByName(studentName: string, password: string): Promise<void> {
+  // ---------------------------------------------------------------------------
+  // 5. GOOGLE SIGN-IN & SIGN-OUT FOR MANAGEMENT (ADMIN & ACTIVE TEAM)
+  // ---------------------------------------------------------------------------
+  async function signInWithGoogle(): Promise<void> {
     setStaffRevokedMessage('');
-    const resp = await fetch('/api/staff/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentName, password }),
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      token?: string;
-      session?: ManagementSession;
-      error?: string;
-    }>(resp);
-    if (!resp.ok || !data.ok || !data.token || !data.session) {
-      throw new Error(data.error || 'اسم الطالب أو الرقم السري غير صحيح.');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      throw new Error(translateFirebaseAuthError(err));
     }
-    setMgmtToken(data.token);
-    setMgmtSession(data.session);
   }
 
-  async function changeOwnPassword(
-    currentPassword: string,
-    newPassword: string,
-  ): Promise<void> {
-    if (!mgmtToken) throw new Error('يرجى تسجيل الدخول أولاً.');
-    const resp = await fetch('/api/mgmt/change-password', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; token?: string; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة، يرجى تسجيل الدخول مجدداً.');
-    }
-    if (!resp.ok || !data.ok || !data.token) {
-      throw new Error(data.error || 'تعذر تغيير الرقم السري.');
-    }
-    setMgmtToken(data.token);
+  async function signOutManagement(): Promise<void> {
+    setStaffRevokedMessage('');
+    await signOut(auth);
+    setMgmtSession(null);
+    setCloudAdminItems([]);
+    setCloudClaims([]);
+    setStaffList([]);
   }
 
-  // =========================================================================
-  // ADMIN-ONLY LIVE TEAM MANAGEMENT
-  // =========================================================================
-  async function addStaffMember(input: {
-    name: string;
-    password: string;
-    digitsAfter966?: string;
-  }): Promise<void> {
-    if (!isAdmin || !mgmtToken) {
+  // ---------------------------------------------------------------------------
+  // 6. ADMIN-ONLY TEAM ACCOUNT MANAGEMENT (PERMANENT FIRESTORE)
+  // ---------------------------------------------------------------------------
+  async function addStaffMember(input: { name: string; email: string }): Promise<void> {
+    if (!isAdmin) {
       throw new Error('هذه الصلاحية مخصصة لحساب الإدارة فقط.');
     }
-    const cleanName = sanitizeText(input.name, 100);
-    if (cleanName.length < 2) {
-      throw new Error('يرجى إدخال اسم الطالب (حرفين على الأقل).');
+    try {
+      await createStaffMemberInFirestore(input);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر إضافة حساب عضو فريق العمل.'));
     }
-    if (!input.password || input.password.trim().length < 4) {
-      throw new Error('يرجى إدخال رقم سري يتكون من 4 خانات على الأقل.');
-    }
-
-    const resp = await fetch('/api/admin/staff', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({
-        name: cleanName,
-        password: input.password,
-        digits: input.digitsAfter966 || '',
-      }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
-    }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر إضافة حساب الطالب لفريق العمل.');
-    }
-    await fetchManagementData(mgmtToken, 'admin');
   }
 
-  async function toggleStaffActive(id: string, active: boolean): Promise<void> {
-    if (!isAdmin || !mgmtToken) throw new Error('هذه الصلاحية مخصصة لحساب الإدارة فقط.');
-    const resp = await fetch(`/api/admin/staff/${encodeURIComponent(id)}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ active }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث حالة الصلاحية.');
+  async function toggleStaffActive(emailId: string, active: boolean): Promise<void> {
+    if (!isAdmin) {
+      throw new Error('هذه الصلاحية مخصصة لحساب الإدارة فقط.');
     }
-    await fetchManagementData(mgmtToken, 'admin');
+    try {
+      await updateStaffActiveInFirestore(emailId, active);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تحديث حالة الصلاحية.'));
+    }
   }
 
-  async function resetStaffPassword(
-    id: string,
-    opts: { newPassword?: string; resetToFirstLogin?: boolean },
-  ): Promise<void> {
-    if (!isAdmin || !mgmtToken) throw new Error('هذه الصلاحية مخصصة لحساب الإدارة فقط.');
-    const resp = await fetch(`/api/admin/staff/${encodeURIComponent(id)}/password`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify(opts),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث الرقم السري.');
+  async function deleteStaffMember(emailId: string): Promise<void> {
+    if (!isAdmin) {
+      throw new Error('هذه الصلاحية مخصصة لحساب الإدارة فقط.');
     }
-    await fetchManagementData(mgmtToken, 'admin');
+    try {
+      await deleteStaffMemberInFirestore(emailId);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر حذف الحساب.'));
+    }
   }
 
-  async function deleteStaffMember(id: string): Promise<void> {
-    if (!isAdmin || !mgmtToken) throw new Error('هذه الصلاحية مخصصة لحساب الإدارة فقط.');
-    const resp = await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${mgmtToken}` },
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر حذف الحساب.');
-    }
-    await fetchManagementData(mgmtToken, 'admin');
-  }
-
-  // =========================================================================
-  // FULL OPERATIONAL MUTATIONS (BOTH ADMIN AND ACTIVE TEAM ACCOUNTS)
-  // =========================================================================
+  // ---------------------------------------------------------------------------
+  // 7. FULL OPERATIONAL MUTATIONS (DIRECT PERMANENT FIRESTORE WRITES)
+  // ---------------------------------------------------------------------------
   async function createLostItem(input: CreateItemInput): Promise<LostItem> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
-      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    if (!isManagement || !mgmtSession || !firebaseUser) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
     }
 
     const gallery = getItemImages({
@@ -718,165 +599,83 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     });
     const primaryImage = gallery[0] ?? input.imageUrl.trim();
 
-    const resp = await fetch('/api/items', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({
+    try {
+      return await createLostItemInFirestore({
         title: sanitizeText(input.title, FIELD_LIMITS.title.max),
         category: input.category,
         description: sanitizeText(input.description, FIELD_LIMITS.description.max),
-        foundLocation: sanitizeText(input.foundLocation, FIELD_LIMITS.foundLocation.max),
+        foundLocation: sanitizeText(input.foundLocation, FIELD_LIMITS.foundLocation.max) || 'داخل المدرسة',
         foundDate: input.foundDate.trim(),
         referenceCode: input.referenceCode.trim().toUpperCase(),
         imageUrl: primaryImage,
         images: gallery,
-      }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; item?: LostItem; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة، يرجى الدخول مجدداً.');
+        createdByUid: firebaseUser.uid,
+        createdByLabel: isAdmin ? 'إدارة المدرسة' : mgmtSession.name,
+      });
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر حفظ القطعة في قاعدة البيانات.'));
     }
-    if (!resp.ok || !data.ok || !data.item) {
-      throw new Error(data.error || 'تعذر حفظ القطعة المفقودة.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
-    return data.item;
   }
 
   async function updateItemPhotos(item: LostItem, images: string[]): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
-      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
     }
-
     const cleaned = images.map((u) => u.trim()).filter(Boolean).slice(0, 4);
-    const resp = await fetch(`/api/items/${encodeURIComponent(item.id)}/photos`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({
-        images: cleaned,
-        itemSnapshot: toItemSnapshotPayload(item),
-      }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      await updateLostItemPhotosInFirestore(item.id, cleaned);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تحديث صور القطعة في قاعدة البيانات.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث صور القطعة.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
   }
 
   async function deleteLostItem(itemId: string): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
-      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
     }
-    const resp = await fetch(`/api/items/${encodeURIComponent(itemId)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${mgmtToken}` },
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      await deleteLostItemInFirestore(itemId);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر حذف القطعة من قاعدة البيانات.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر حذف القطعة.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
   }
 
   async function toggleItemVisibility(itemId: string, hidden: boolean): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
-      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
     }
-    const targetItem = adminItems.find((i) => i.id === itemId);
-    const resp = await fetch(`/api/items/${encodeURIComponent(itemId)}/visibility`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({
-        hidden,
-        ...(targetItem ? { itemSnapshot: toItemSnapshotPayload(targetItem) } : {}),
-      }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      await updateLostItemVisibilityInFirestore(itemId, hidden);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تحديث حالة إظهار القطعة.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث حالة إظهار القطعة.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
   }
 
   async function markItemReceivedDirectly(
     item: LostItem,
     recipientLabel: string,
   ): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
-      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
     }
-    const resp = await fetch(`/api/items/${encodeURIComponent(item.id)}/receive`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({
-        recipientLabel: sanitizeText(recipientLabel, FIELD_LIMITS.handedOverTo.max) || 'ولي الأمر',
-        itemSnapshot: toItemSnapshotPayload(item),
-      }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    const safeRecipient =
+      sanitizeText(recipientLabel, FIELD_LIMITS.handedOverTo.max) || 'ولي الأمر';
+    try {
+      await markLostItemReceivedInFirestore(item.id, safeRecipient);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تسجيل التسليم في قاعدة البيانات.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تسجيل التسليم.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
   }
 
   async function reopenLostItem(item: LostItem): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
-      throw new Error('يرجى تسجيل الدخول لقسم الإدارة أولاً.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
     }
-    const resp = await fetch(`/api/items/${encodeURIComponent(item.id)}/reopen`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ itemSnapshot: toItemSnapshotPayload(item) }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      await reopenLostItemInFirestore(item.id);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر إعادة إتاحة القطعة.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر إعادة إتاحة القطعة.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
   }
 
   async function submitClaimRequest(input: SubmitClaimInput): Promise<StudentClaimSummary> {
@@ -891,6 +690,8 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       },
       body: JSON.stringify({
         itemId: input.item.id,
+        itemTitle: input.item.title,
+        itemReferenceCode: input.item.referenceCode,
         verificationNote: sanitizeText(
           input.verificationNote,
           FIELD_LIMITS.verificationNote.max,
@@ -911,202 +712,129 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       throw new Error(data.error || 'تعذر إرسال طلب الاستلام، يرجى المحاولة مجدداً.');
     }
 
-    await Promise.all([fetchItems(), fetchMyClaims(phoneToken)]);
-    if (mgmtToken && mgmtSession) {
-      void fetchManagementData(mgmtToken, mgmtSession.role);
-    }
+    await fetchMyClaims(phoneToken);
     return data.claim;
   }
 
   async function markClaimReceived(claim: AdminClaimRecord, adminNote: string): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
+    if (!isManagement) {
       throw new Error('يرجى تسجيل الدخول لقسم الإدارة.');
     }
     const safeNote =
       sanitizeText(adminNote, FIELD_LIMITS.adminNote.max) ||
       'تم التحقق وتسليم القطعة بنجاح.';
-    const resp = await fetch(`/api/admin/claims/${encodeURIComponent(claim.id)}/resolve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ status: 'received', adminNote: safeNote }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      await resolveClaimInFirestore({
+        claim,
+        status: 'received',
+        adminNote: safeNote,
+      });
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر اعتماد التسليم في قاعدة البيانات.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر اعتماد التسليم.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
-    if (phoneToken) void fetchMyClaims(phoneToken);
   }
 
   async function rejectClaimRequest(claim: AdminClaimRecord, adminNote: string): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
+    if (!isManagement) {
       throw new Error('يرجى تسجيل الدخول لقسم الإدارة.');
     }
     const safeNote =
       sanitizeText(adminNote, FIELD_LIMITS.adminNote.max) ||
       'لم تتطابق البيانات، تم إعادة إتاحة القطعة في المنصة.';
-    const resp = await fetch(`/api/admin/claims/${encodeURIComponent(claim.id)}/resolve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ status: 'rejected', adminNote: safeNote }),
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      await resolveClaimInFirestore({
+        claim,
+        status: 'rejected',
+        adminNote: safeNote,
+      });
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تحديث حالة الطلب.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث حالة الطلب.');
-    }
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
-    if (phoneToken) void fetchMyClaims(phoneToken);
   }
 
   async function updateHeroImage(imageUrl: string): Promise<void> {
-    if (!isManagement || !mgmtToken) throw new Error('يرجى تسجيل الدخول أولاً.');
-    const resp = await fetch('/api/admin/settings/hero-image', {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ imageUrl }),
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      heroImageUrl?: string;
-      error?: string;
-    }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول أولاً.');
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تحديث صورة الواجهة الرئيسية.');
+    try {
+      await saveHeroImageInFirestore(imageUrl);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر حفظ صورة الواجهة الرئيسية في قاعدة البيانات.'));
     }
-    if (data.heroImageUrl) setApiHeroImageUrl(data.heroImageUrl);
   }
 
   async function resetHeroImage(): Promise<void> {
-    if (!isManagement || !mgmtToken) throw new Error('يرجى تسجيل الدخول أولاً.');
-    const resp = await fetch('/api/admin/settings/hero-image', {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${mgmtToken}`,
-      },
-      body: JSON.stringify({ reset: true }),
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      heroImageUrl?: string;
-      error?: string;
-    }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول أولاً.');
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر استعادة الصورة الافتراضية.');
+    try {
+      await saveHeroImageInFirestore(HERO_IMAGE_URL);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر استعادة الصورة الافتراضية.'));
     }
-    setApiHeroImageUrl(data.heroImageUrl || HERO_IMAGE_URL);
   }
 
   async function deleteDemoItems(): Promise<number> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
+    if (!isManagement) {
       throw new Error('يرجى تسجيل الدخول أولاً.');
     }
-    const resp = await fetch('/api/items/demos', {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${mgmtToken}` },
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      deletedCount?: number;
-      error?: string;
-    }>(resp);
-    if (resp.status === 401) {
-      setMgmtToken(null);
-      setMgmtSession(null);
-      throw new Error(data.error || 'انتهت الجلسة.');
+    try {
+      return await deleteAllDemoItemsInFirestore(adminItems);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر حذف النماذج التجريبية.'));
     }
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر حذف النماذج التجريبية.');
-    }
-    setApiDemosDeleted(true);
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
-    return data.deletedCount ?? 0;
-  }
-
-  async function submitStarRating(stars: number): Promise<void> {
-    const resp = await fetch('/api/metrics/rate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stars }),
-    });
-    const data = await parseJsonResponse<{
-      ok?: boolean;
-      ratingCount?: number;
-      ratingAverage?: number;
-      error?: string;
-    }>(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر حفظ التقييم، يرجى المحاولة لاحقاً.');
-    }
-    if (typeof data.ratingCount === 'number') setApiRatingCount(data.ratingCount);
-    if (typeof data.ratingAverage === 'number') setApiRatingAverage(data.ratingAverage);
-    setUserRating(stars);
   }
 
   async function seedStarterItems(): Promise<void> {
-    if (!isManagement || !mgmtSession || !mgmtToken) {
+    if (!isManagement || !firebaseUser) {
       throw new Error('يرجى تسجيل الدخول أولاً.');
     }
-    const resp = await fetch('/api/items/seed', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${mgmtToken}` },
-    });
-    const data = await parseJsonResponse<{ ok?: boolean; error?: string }>(resp);
-    if (!resp.ok || !data.ok) {
-      throw new Error(data.error || 'تعذر تجهيز النماذج.');
+    try {
+      await seedStarterItemsInFirestore(firebaseUser.uid);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تجهيز النماذج الأولية.'));
     }
-    setApiDemosDeleted(false);
-    await Promise.all([fetchItems(), fetchManagementData(mgmtToken, mgmtSession.role)]);
+  }
+
+  async function submitStarRating(stars: number): Promise<void> {
+    if (firebaseUser) {
+      await submitCloudStarRatingIfSignedIn(stars);
+    }
+    try {
+      const resp = await fetch('/api/metrics/rate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stars }),
+      });
+      if (resp.ok) {
+        const data = await parseJsonResponse<{
+          ok?: boolean;
+          ratingCount?: number;
+          ratingAverage?: number;
+        }>(resp);
+        if (typeof data.ratingCount === 'number') setApiRatingCount(data.ratingCount);
+        if (typeof data.ratingAverage === 'number') setApiRatingAverage(data.ratingAverage);
+      }
+    } catch {
+      // non-blocking
+    }
+    setUserRating(stars);
   }
 
   const value = useMemo<MojoContextValue>(
     () => ({
+      authReady,
       mgmtSession,
       isAdmin,
       isStaff,
       isManagement,
-      adminAuthStatus,
-      refreshAdminStatus: fetchAdminStatus,
-      setupInitialAdminPassword,
-      loginAdmin,
-      loginStaffByName,
+      signInWithGoogle,
+      signOutManagement,
       staffRevokedMessage,
       clearStaffRevokedMessage: () => setStaffRevokedMessage(''),
-      changeOwnPassword,
-      signOutManagement: clearManagementSession,
       staffList,
       addStaffMember,
       toggleStaffActive,
-      resetStaffPassword,
       deleteStaffMember,
       phoneAuthenticated,
       verifySchoolPhone,
@@ -1115,7 +843,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       adminItems,
       itemsLoading,
       myClaims,
-      allClaims,
+      allClaims: cloudClaims,
       rosterStats,
       createLostItem,
       updateItemPhotos,
@@ -1140,21 +868,19 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       seedStarterItems,
     }),
     [
+      authReady,
       mgmtSession,
       isAdmin,
       isStaff,
       isManagement,
-      adminAuthStatus,
-      fetchAdminStatus,
       staffRevokedMessage,
-      clearManagementSession,
       staffList,
       phoneAuthenticated,
       items,
       adminItems,
       itemsLoading,
       myClaims,
-      allClaims,
+      cloudClaims,
       rosterStats,
       heroImageUrl,
       isDefaultHeroImage,

@@ -27,7 +27,7 @@ import {
   type LostItem,
   type StaffMember,
 } from '../types';
-import { FIELD_LIMITS, sanitizeText, toWesternDigits } from '../utils/validation';
+import { FIELD_LIMITS, sanitizeText } from '../utils/validation';
 
 export interface CloudSiteSettings {
   heroImageUrl: string;
@@ -639,40 +639,59 @@ export async function submitCloudStarRatingIfSignedIn(stars: number): Promise<vo
 }
 
 // =============================================================================
-// DELEGATED STUDENT TEAM MEMBERS (STRICTLY ADMIN-ONLY IN FIRESTORE RULES)
+// ADMIN CHECK & DELEGATED GOOGLE TEAM MEMBERS (PERMANENT FIRESTORE RBAC)
 // =============================================================================
-export function normalizeArabicStudentName(raw: string): string {
-  return raw
-    .replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '')
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+const STAFF_EMAIL_REGEX = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
+export function normalizeStaffEmail(raw: string): string {
+  return raw.replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '').trim().toLowerCase();
 }
 
-function normalizeTeamPassword(raw: string): string {
-  return toWesternDigits(raw.replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, '').trim()).slice(0, 100);
+export async function checkIsFirestoreAdmin(uid: string): Promise<boolean> {
+  if (!uid) return false;
+  try {
+    const snap = await getDoc(doc(db, 'admins', uid));
+    return snap.exists();
+  } catch {
+    return false;
+  }
 }
 
 function mapDocToStaffMember(id: string, data: Record<string, unknown>): StaffMember {
-  const accessCode = typeof data.accessCode === 'string' ? data.accessCode : '';
   return {
     id,
     name: typeof data.name === 'string' ? data.name : '',
-    phone: typeof data.phone === 'string' ? data.phone : '',
-    accessCode,
-    active: data.active !== false,
-    tokenVersion:
-      typeof data.tokenVersion === 'number' && data.tokenVersion >= 1
-        ? Math.floor(data.tokenVersion)
-        : 1,
-    needsPasswordSetup: accessCode.length < 4,
+    email: typeof data.email === 'string' ? data.email : id,
+    active: data.active === true,
     createdAt: tsToIso(data.createdAt),
     updatedAt: tsToIso(data.updatedAt),
   };
+}
+
+export function subscribeOwnStaffStatus(
+  rawEmail: string,
+  onData: (member: StaffMember | null) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const email = normalizeStaffEmail(rawEmail);
+  const path = `staffMembers/${email}`;
+  return onSnapshot(
+    doc(db, 'staffMembers', email),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapDocToStaffMember(snap.id, snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    },
+  );
 }
 
 export function subscribeStaffMembersForAdmin(
@@ -701,31 +720,24 @@ export function subscribeStaffMembersForAdmin(
 
 export async function createStaffMemberInFirestore(input: {
   name: string;
-  password: string;
-  phone?: string;
+  email: string;
 }): Promise<StaffMember> {
   const cleanName = sanitizeText(input.name, 100);
-  const normalizedName = normalizeArabicStudentName(cleanName);
-  const cleanPassword = normalizeTeamPassword(input.password);
-  const cleanPhone = (input.phone ?? '').trim().slice(0, 16);
+  const cleanEmail = normalizeStaffEmail(input.email);
 
-  if (cleanName.length < 2 || normalizedName.length < 2) {
-    throw new Error('يرجى إدخال اسم الطالب (حرفين على الأقل).');
+  if (cleanName.length < 2) {
+    throw new Error('يرجى إدخال اسم عضو فريق العمل (حرفين على الأقل).');
   }
-  if (cleanPassword.length < 4) {
-    throw new Error('يرجى إدخال رقم سري يتكون من 4 خانات على الأقل.');
+  if (!STAFF_EMAIL_REGEX.test(cleanEmail) || cleanEmail.length > 120) {
+    throw new Error('يرجى إدخال بريد إلكتروني (Google / Gmail) بصيغة صحيحة.');
   }
 
-  const id = generateSafeDocId('stf');
-  const path = `staffMembers/${id}`;
+  const path = `staffMembers/${cleanEmail}`;
   try {
-    await setDoc(doc(db, 'staffMembers', id), {
+    await setDoc(doc(db, 'staffMembers', cleanEmail), {
       name: cleanName,
-      normalizedName,
-      accessCode: cleanPassword,
-      phone: cleanPhone,
+      email: cleanEmail,
       active: true,
-      tokenVersion: 1,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -735,31 +747,24 @@ export async function createStaffMemberInFirestore(input: {
 
   const now = new Date().toISOString();
   return {
-    id,
+    id: cleanEmail,
     name: cleanName,
-    phone: cleanPhone,
-    accessCode: cleanPassword,
+    email: cleanEmail,
     active: true,
-    tokenVersion: 1,
-    needsPasswordSetup: false,
     createdAt: now,
     updatedAt: now,
   };
 }
 
 export async function updateStaffActiveInFirestore(
-  staffId: string,
+  staffEmailId: string,
   active: boolean,
-  currentTokenVersion: number,
 ): Promise<void> {
-  const path = `staffMembers/${staffId}`;
-  const nextVersion = active
-    ? Math.max(1, Math.floor(currentTokenVersion))
-    : Math.max(1, Math.floor(currentTokenVersion)) + 1;
+  const cleanEmail = normalizeStaffEmail(staffEmailId);
+  const path = `staffMembers/${cleanEmail}`;
   try {
-    await updateDoc(doc(db, 'staffMembers', staffId), {
+    await updateDoc(doc(db, 'staffMembers', cleanEmail), {
       active,
-      tokenVersion: nextVersion,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -767,31 +772,11 @@ export async function updateStaffActiveInFirestore(
   }
 }
 
-export async function updateStaffPasswordInFirestore(
-  staffId: string,
-  newPassword: string,
-  currentTokenVersion: number,
-): Promise<void> {
-  const cleanPassword = normalizeTeamPassword(newPassword);
-  if (cleanPassword.length < 4) {
-    throw new Error('يجب أن يتكون الرقم السري الجديد من 4 خانات على الأقل.');
-  }
-  const path = `staffMembers/${staffId}`;
+export async function deleteStaffMemberInFirestore(staffEmailId: string): Promise<void> {
+  const cleanEmail = normalizeStaffEmail(staffEmailId);
+  const path = `staffMembers/${cleanEmail}`;
   try {
-    await updateDoc(doc(db, 'staffMembers', staffId), {
-      accessCode: cleanPassword,
-      tokenVersion: Math.max(1, Math.floor(currentTokenVersion)) + 1,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
-}
-
-export async function deleteStaffMemberInFirestore(staffId: string): Promise<void> {
-  const path = `staffMembers/${staffId}`;
-  try {
-    await deleteDoc(doc(db, 'staffMembers', staffId));
+    await deleteDoc(doc(db, 'staffMembers', cleanEmail));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

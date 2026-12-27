@@ -65,39 +65,26 @@
     },
     "StaffMember": {
       "title": "StaffMember",
-      "description": "Delegated school team member (student helper or staff) with live permission toggle and admin-viewable/changeable access code. Strictly isolated to admins.",
+      "description": "Delegated school team member authorized via verified Google email with live permission toggle and full item-management access.",
       "type": "object",
       "properties": {
         "name": {
           "type": "string",
           "minLength": 2,
           "maxLength": 100,
-          "description": "Student or team member display name used for sign-in"
+          "description": "Team member display name"
         },
-        "normalizedName": {
+        "email": {
           "type": "string",
-          "minLength": 2,
-          "maxLength": 100,
-          "description": "Normalized Arabic name for exact matching and uniqueness"
-        },
-        "accessCode": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 100,
-          "description": "Current password managed by admin and strictly restricted to admin reads/writes"
-        },
-        "phone": {
-          "type": "string",
-          "maxLength": 16,
-          "description": "Optional phone number (empty string when account is student-name only)"
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$",
+          "description": "Lowercase verified Google email address (matches document ID)"
         },
         "active": {
           "type": "boolean",
-          "description": "Live permission toggle controlling whether this team account is currently active"
-        },
-        "tokenVersion": {
-          "type": "number",
-          "description": "Monotonic session version incremented on pause or password change for instant revocation"
+          "description": "Live permission toggle controlling whether this team account currently has full operational access"
         },
         "createdAt": {
           "type": "string",
@@ -107,10 +94,10 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp of last staff status or password update"
+          "description": "Server timestamp of last staff status update"
         }
       },
-      "required": ["name", "normalizedName", "accessCode", "phone", "active", "tokenVersion", "createdAt", "updatedAt"]
+      "required": ["name", "email", "active", "createdAt", "updatedAt"]
     },
     "LostItem": {
       "title": "LostItem",

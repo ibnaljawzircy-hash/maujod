@@ -376,6 +376,10 @@ export function createApiApp(): express.Express {
     res.json({ authenticated: true });
   });
 
+  app.get('/api/roster/stats', (_req, res) => {
+    res.json({ ok: true, rosterStats: getRosterStats() });
+  });
+
   app.post('/api/claims', (req, res) => {
     const token = extractBearerToken(req);
     const phone = verifyPhoneSessionToken(token);
@@ -399,11 +403,22 @@ export function createApiApp(): express.Express {
     }
 
     const item = findLostItemById(itemId);
-    if (!item || item.hidden === true) {
+    const fallbackTitle =
+      typeof req.body?.itemTitle === 'string' ? req.body.itemTitle.trim().slice(0, 120) : '';
+    const fallbackRef =
+      typeof req.body?.itemReferenceCode === 'string'
+        ? req.body.itemReferenceCode.trim().toUpperCase().slice(0, 13)
+        : '';
+
+    if (item && item.hidden === true) {
       res.status(404).json({ ok: false, error: 'لم يتم العثور على القطعة المفقودة.' });
       return;
     }
-    if (item.status !== 'available' || hasActiveClaimForItem(itemId)) {
+    if (!item && (!fallbackTitle || !REF_CODE_REGEX.test(fallbackRef))) {
+      res.status(404).json({ ok: false, error: 'لم يتم العثور على القطعة المفقودة.' });
+      return;
+    }
+    if ((item && item.status !== 'available') || hasActiveClaimForItem(itemId)) {
       res.status(409).json({
         ok: false,
         error: 'سبق تقديم طلب استلام لهذه القطعة وهي قيد المراجعة أو تم تسليمها.',
@@ -421,15 +436,17 @@ export function createApiApp(): express.Express {
     const studentGrade = entries.map((e) => e.grade).join(' / ');
 
     const redactedClaim = createServerClaim({
-      itemId: item.id,
-      itemTitle: item.title,
-      itemReferenceCode: item.referenceCode,
+      itemId,
+      itemTitle: item?.title || fallbackTitle,
+      itemReferenceCode: item?.referenceCode || fallbackRef,
       parentPhone: phone,
       studentShortName,
       studentGrade,
       verificationNote,
     });
-    updateServerLostItemStatus(item.id, 'claimed');
+    if (item) {
+      updateServerLostItemStatus(item.id, 'claimed');
+    }
 
     res.status(201).json({ ok: true, claim: redactedClaim });
   });
