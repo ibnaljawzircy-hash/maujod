@@ -51,13 +51,14 @@ interface AdminDashboardProps {
 type AdminTab = 'claims' | 'add' | 'inventory' | 'hero' | 'staff';
 
 const MAX_BULK_ITEMS = 10;
+const MAX_BULK_ITEM_IMAGES = 2;
 
 interface BulkDraftItem {
   key: string;
   category: ItemCategory;
   referenceCode: string;
   description: string;
-  imageUrl: string;
+  images: string[];
 }
 
 export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
@@ -492,7 +493,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
           category: bulkDefaultCategory,
           referenceCode: generateUniqueBulkRef(usedRefs),
           description: '',
-          imageUrl: dataUrl,
+          images: [dataUrl],
         });
       }
 
@@ -529,13 +530,67 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         category: bulkDefaultCategory,
         referenceCode: generateUniqueBulkRef(usedRefs),
         description: '',
-        imageUrl: presetForCategory,
+        images: [presetForCategory],
       },
     ]);
   }
 
-  async function handleReplaceBulkRowPhoto(
+  async function handleAddBulkRowPhotos(
     rowKey: string,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    const target = bulkItems.find((r) => r.key === rowKey);
+    if (!target) {
+      e.target.value = '';
+      return;
+    }
+
+    setBulkError('');
+    setBulkNotice('');
+    const baseList = isPresetOnly(target.images) ? [] : target.images;
+    const slotsLeft = MAX_BULK_ITEM_IMAGES - baseList.length;
+    if (slotsLeft <= 0) {
+      setBulkError(`الحد الأقصى للصور لكل صنف في الرفع الجماعي هو ${MAX_BULK_ITEM_IMAGES} صور.`);
+      e.target.value = '';
+      return;
+    }
+
+    setBulkUploading(true);
+    try {
+      const selected = files.slice(0, slotsLeft);
+      const uploaded: string[] = [];
+      for (const file of selected) {
+        const dataUrl = await compressGalleryImageToDataUrl(file);
+        uploaded.push(dataUrl);
+      }
+      setBulkItems((prev) =>
+        prev.map((row) => {
+          if (row.key !== rowKey) return row;
+          const currentBase = isPresetOnly(row.images) ? [] : row.images;
+          return {
+            ...row,
+            images: [...currentBase, ...uploaded].slice(0, MAX_BULK_ITEM_IMAGES),
+          };
+        }),
+      );
+      if (files.length > slotsLeft) {
+        setBulkNotice(
+          `تمت إضافة ${slotsLeft} صورة فقط لهذا الصنف (الحد الأقصى صورتان لكل صنف في الرفع الجماعي).`,
+        );
+      }
+    } catch (err) {
+      setBulkError(err instanceof Error ? err.message : 'تعذر معالجة صور الصنف.');
+    } finally {
+      setBulkUploading(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleReplaceBulkRowPhotoAt(
+    rowKey: string,
+    photoIndex: number,
     e: React.ChangeEvent<HTMLInputElement>,
   ) {
     const file = e.target.files?.[0];
@@ -545,7 +600,12 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     try {
       const dataUrl = await compressGalleryImageToDataUrl(file);
       setBulkItems((prev) =>
-        prev.map((row) => (row.key === rowKey ? { ...row, imageUrl: dataUrl } : row)),
+        prev.map((row) => {
+          if (row.key !== rowKey) return row;
+          const next = [...row.images];
+          next[photoIndex] = dataUrl;
+          return { ...row, images: next.slice(0, MAX_BULK_ITEM_IMAGES) };
+        }),
       );
     } catch (err) {
       setBulkError(err instanceof Error ? err.message : 'تعذر تحديث صورة الصنف.');
@@ -553,6 +613,27 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       setBulkUploading(false);
       e.target.value = '';
     }
+  }
+
+  function handleRemoveBulkRowPhotoAt(rowKey: string, photoIndex: number) {
+    setBulkItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey) return row;
+        const remaining = row.images.filter((_, i) => i !== photoIndex);
+        return { ...row, images: remaining };
+      }),
+    );
+  }
+
+  function handlePromoteBulkRowPhoto(rowKey: string, photoIndex: number) {
+    setBulkItems((prev) =>
+      prev.map((row) => {
+        if (row.key !== rowKey || photoIndex <= 0 || photoIndex >= row.images.length) return row;
+        const next = [...row.images];
+        const [picked] = next.splice(photoIndex, 1);
+        return { ...row, images: [picked, ...next] };
+      }),
+    );
   }
 
   function handleUpdateBulkRow(
@@ -609,6 +690,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       }
       seenRefs.add(cleanRef);
 
+      const rowImages = row.images.filter(Boolean).slice(0, MAX_BULK_ITEM_IMAGES);
       payload.push({
         title: CATEGORY_LABELS[row.category],
         category: row.category,
@@ -616,8 +698,8 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
         foundDate: today,
         referenceCode: cleanRef,
         description: row.description.trim(),
-        imageUrl: row.imageUrl,
-        images: row.imageUrl ? [row.imageUrl] : [],
+        imageUrl: rowImages[0] ?? '',
+        images: rowImages,
       });
     }
 
@@ -1061,7 +1143,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
             <p className="text-xs text-slate-500">
               {addMode === 'single'
                 ? 'أضف قطعة واحدة مع إمكانية إرفاق حتى 4 صور لها.'
-                : `ارفع حتى ${MAX_BULK_ITEMS} صور دفعة واحدة لتحويل كل صورة تلقائياً إلى صنف مستقل ونشرها معاً.`}
+                : `ارفع حتى ${MAX_BULK_ITEMS} أصناف معاً مع إمكانية إرفاق حتى صورتين لكل صنف.`}
             </p>
           </div>
 
@@ -1076,7 +1158,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                     رفع جماعي للمفقودات (حتى {MAX_BULK_ITEMS} أصناف معاً)
                   </h2>
                   <p className="text-xs text-slate-500 mt-1">
-                    اختر حتى {MAX_BULK_ITEMS} صور من الجهاز أو الكاميرا دفعة واحدة، وستُجهّز كل صورة كصنف مستقل برقم مرجعي فريد وتُحفظ جميعاً مباشرة في قاعدة البيانات.
+                    اختر حتى {MAX_BULK_ITEMS} صور دفعة واحدة لتجهيز الأصناف، ويمكنك إضافة صورة ثانية لكل صنف (حتى صورتين للقطعة الواحدة) قبل النشر المباشر في قاعدة البيانات.
                   </p>
                 </div>
                 <span
@@ -1228,36 +1310,101 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                       key={row.key}
                       className="border border-slate-200 rounded-xl p-4 bg-white flex flex-col sm:flex-row gap-4 items-start"
                     >
-                      {/* Thumbnail + Replace Photo */}
-                      <div className="w-full sm:w-28 shrink-0 space-y-2">
-                        <div className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
-                          <ItemImage
-                            src={row.imageUrl}
-                            alt={`صنف ${idx + 1}`}
-                            category={row.category}
-                          />
-                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] font-bold bg-slate-900/75 text-white rounded font-mono tabular-nums">
-                            #{idx + 1}
+                      {/* Dual-Photo Column (Up to 2 photos per item, like Single Upload) */}
+                      <div className="w-full sm:w-44 shrink-0 space-y-2">
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="font-semibold text-slate-700">صور الصنف</span>
+                          <span className="font-mono tabular-nums" dir="ltr">
+                            {row.images.length}/{MAX_BULK_ITEM_IMAGES}
                           </span>
                         </div>
-                        <label className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200/80 rounded-md transition-colors cursor-pointer">
-                          <Upload className="w-3 h-3" />
-                          <span>تغيير الصورة</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={bulkUploading}
-                            onChange={(e) => void handleReplaceBulkRowPhoto(row.key, e)}
-                            className="sr-only"
-                          />
-                        </label>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {[0, 1].map((slotIdx) => {
+                            const imgSrc = row.images[slotIdx];
+                            if (imgSrc) {
+                              return (
+                                <div
+                                  key={`${row.key}-slot-${slotIdx}`}
+                                  className="space-y-1"
+                                >
+                                  <div className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 bg-slate-100">
+                                    <ItemImage
+                                      src={imgSrc}
+                                      alt={`صنف ${idx + 1} - صورة ${slotIdx + 1}`}
+                                      category={row.category}
+                                    />
+                                    <span className="absolute top-1 right-1 px-1.5 py-0.5 text-[9px] font-bold bg-slate-900/80 text-white rounded font-mono tabular-nums">
+                                      {slotIdx === 0 ? 'رئيسية' : '2'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveBulkRowPhotoAt(row.key, slotIdx)}
+                                      aria-label={`حذف الصورة ${slotIdx + 1}`}
+                                      className="absolute top-1 left-1 w-4 h-4 rounded-full bg-slate-900/75 hover:bg-red-600 text-white flex items-center justify-center transition-colors cursor-pointer"
+                                    >
+                                      <X className="w-2.5 h-2.5" />
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                                    <label className="text-[#103576] hover:underline font-medium cursor-pointer">
+                                      تغيير
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        disabled={bulkUploading}
+                                        onChange={(e) =>
+                                          void handleReplaceBulkRowPhotoAt(row.key, slotIdx, e)
+                                        }
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                    {slotIdx === 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePromoteBulkRowPhoto(row.key, 1)}
+                                        className="text-slate-600 hover:text-slate-900 cursor-pointer"
+                                      >
+                                        رئيسية
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <label
+                                key={`${row.key}-slot-${slotIdx}`}
+                                className={`aspect-square rounded-lg border-2 border-dashed flex flex-col items-center justify-center gap-1 p-1.5 text-center transition-colors ${
+                                  bulkUploading
+                                    ? 'border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed'
+                                    : 'border-slate-300 hover:border-[#103576] hover:bg-[#103576]/5 text-slate-500 hover:text-[#103576] cursor-pointer'
+                                }`}
+                              >
+                                <Plus className="w-4 h-4" />
+                                <span className="text-[10px] font-medium leading-tight">
+                                  {slotIdx === 0 ? 'إضافة صورة' : 'صورة ثانية'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  multiple
+                                  disabled={bulkUploading}
+                                  onChange={(e) => void handleAddBulkRowPhotos(row.key, e)}
+                                  className="sr-only"
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       {/* Row Fields (No Title Input — derived from category) */}
                       <div className="flex-1 w-full space-y-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-slate-800">
-                            الصنف رقم {idx + 1} · {CATEGORY_LABELS[row.category]}
+                            #{idx + 1} · {CATEGORY_LABELS[row.category]}
                           </span>
                           <button
                             type="button"
