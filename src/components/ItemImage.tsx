@@ -114,13 +114,12 @@ export function ItemPhotoGallery({
 
         {hasMultiple && (
           <>
-            {/* Compact numeric counter overlay */}
+            {/* Compact numeric counter overlay anchored top-right for clear visibility */}
             <span
-              dir="ltr"
-              className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/70 text-white text-[11px] font-mono tabular-nums backdrop-blur-[2px] pointer-events-none"
+              className="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900/80 text-white text-xs font-mono font-semibold tabular-nums backdrop-blur-[2px] shadow-xs pointer-events-none"
             >
-              <Images className="w-3 h-3 opacity-90" />
-              <span>
+              <Images className="w-3.5 h-3.5 opacity-90 shrink-0" />
+              <span dir="ltr">
                 {safeIndex + 1}/{total}
               </span>
             </span>

@@ -17,6 +17,7 @@ import { auth, googleProvider } from '../firebase';
 import {
   checkIsFirestoreAdmin,
   createLostItemInFirestore,
+  createLostItemsBatchInFirestore,
   createStaffMemberInFirestore,
   deleteAllDemoItemsInFirestore,
   deleteLostItemInFirestore,
@@ -101,6 +102,7 @@ interface MojoContextValue {
   allClaims: AdminClaimRecord[];
   rosterStats: RosterStats | null;
   createLostItem: (input: CreateItemInput) => Promise<LostItem>;
+  createLostItemsBatch: (inputs: CreateItemInput[]) => Promise<LostItem[]>;
   updateItemPhotos: (item: LostItem, images: string[]) => Promise<void>;
   deleteLostItem: (itemId: string) => Promise<void>;
   toggleItemVisibility: (itemId: string, hidden: boolean) => Promise<void>;
@@ -617,6 +619,46 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function createLostItemsBatch(inputs: CreateItemInput[]): Promise<LostItem[]> {
+    if (!isManagement || !mgmtSession || !firebaseUser) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
+    }
+    if (inputs.length === 0) {
+      throw new Error('يرجى إضافة صنف واحد على الأقل قبل النشر.');
+    }
+    if (inputs.length > 10) {
+      throw new Error('الحد الأقصى للرفع الجماعي في المرة الواحدة هو 10 أصناف.');
+    }
+
+    const createdByLabel = isAdmin ? 'إدارة المدرسة' : mgmtSession.name;
+    const prepared = inputs.map((input) => {
+      const gallery = getItemImages({
+        imageUrl: input.imageUrl,
+        images: input.images,
+      });
+      const primaryImage = gallery[0] ?? input.imageUrl.trim();
+      return {
+        title: sanitizeText(input.title, FIELD_LIMITS.title.max),
+        category: input.category,
+        description: sanitizeText(input.description, FIELD_LIMITS.description.max),
+        foundLocation:
+          sanitizeText(input.foundLocation, FIELD_LIMITS.foundLocation.max) || 'داخل المدرسة',
+        foundDate: input.foundDate.trim(),
+        referenceCode: input.referenceCode.trim().toUpperCase(),
+        imageUrl: primaryImage,
+        images: gallery,
+        createdByUid: firebaseUser.uid,
+        createdByLabel,
+      };
+    });
+
+    try {
+      return await createLostItemsBatchInFirestore(prepared);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر حفظ الأصناف في قاعدة البيانات.'));
+    }
+  }
+
   async function updateItemPhotos(item: LostItem, images: string[]): Promise<void> {
     if (!isManagement) {
       throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
@@ -846,6 +888,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       allClaims: cloudClaims,
       rosterStats,
       createLostItem,
+      createLostItemsBatch,
       updateItemPhotos,
       deleteLostItem,
       toggleItemVisibility,

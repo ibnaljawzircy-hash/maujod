@@ -360,6 +360,90 @@ export async function createLostItemInFirestore(input: {
   };
 }
 
+export async function createLostItemsBatchInFirestore(
+  inputs: Array<{
+    title: string;
+    category: ItemCategory;
+    description: string;
+    foundLocation: string;
+    foundDate: string;
+    referenceCode: string;
+    imageUrl: string;
+    images?: string[];
+    createdByUid: string;
+    createdByLabel: string;
+  }>,
+): Promise<LostItem[]> {
+  const limited = inputs.slice(0, 10);
+  if (limited.length === 0) return [];
+
+  const path = 'lostItems';
+  const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  const baseTs = Date.now().toString(36);
+  const created: LostItem[] = [];
+
+  for (let i = 0; i < limited.length; i++) {
+    const input = limited[i];
+    const rand = Math.random().toString(36).slice(2, 8);
+    const id = `itm_${baseTs}_${i + 1}_${rand}`;
+    const gallery = normalizeGalleryImages(input.images, input.imageUrl);
+    const primaryImage =
+      gallery[0] ?? input.imageUrl.trim().slice(0, FIELD_LIMITS.imageUrl.max);
+
+    const payload = {
+      title: sanitizeText(input.title, FIELD_LIMITS.title.max),
+      category: input.category,
+      description: sanitizeText(input.description, FIELD_LIMITS.description.max),
+      foundLocation:
+        sanitizeText(input.foundLocation, FIELD_LIMITS.foundLocation.max) || 'داخل المدرسة',
+      foundDate: input.foundDate.trim().slice(0, 10),
+      referenceCode: input.referenceCode.trim().toUpperCase().slice(0, 13),
+      imageUrl: primaryImage,
+      ...(gallery.length > 0 ? { images: gallery } : {}),
+      status: 'available' as const,
+      activeClaimId: '',
+      claimedByUid: '',
+      handedOverTo: '',
+      createdBy: input.createdByUid,
+      createdByLabel: sanitizeText(input.createdByLabel, 100) || 'إدارة المدرسة',
+      isDemo: false,
+      hidden: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    batch.set(doc(db, 'lostItems', id), payload);
+
+    created.push({
+      id,
+      title: payload.title,
+      category: payload.category,
+      description: payload.description,
+      foundLocation: payload.foundLocation,
+      foundDate: payload.foundDate,
+      referenceCode: payload.referenceCode,
+      imageUrl: payload.imageUrl,
+      ...(gallery.length > 0 ? { images: gallery } : {}),
+      status: payload.status,
+      handedOverTo: payload.handedOverTo,
+      createdByLabel: payload.createdByLabel,
+      isDemo: false,
+      hidden: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  return created;
+}
+
 export async function updateLostItemPhotosInFirestore(
   itemId: string,
   images: string[],
