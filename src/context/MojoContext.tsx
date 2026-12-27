@@ -36,6 +36,7 @@ import {
   subscribePublicLostItems,
   subscribePublicSiteSettings,
   subscribeStaffMembersForAdmin,
+  updateLostItemCategoryInFirestore,
   updateLostItemPhotosInFirestore,
   updateLostItemVisibilityInFirestore,
   updateStaffActiveInFirestore,
@@ -43,6 +44,7 @@ import {
 } from '../services/firestoreService';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  CATEGORY_LABELS,
   getItemImages,
   HERO_IMAGE_URL,
   type AdminClaimRecord,
@@ -103,6 +105,7 @@ interface MojoContextValue {
   rosterStats: RosterStats | null;
   createLostItem: (input: CreateItemInput) => Promise<LostItem>;
   createLostItemsBatch: (inputs: CreateItemInput[]) => Promise<LostItem[]>;
+  updateItemCategory: (item: LostItem, category: ItemCategory) => Promise<void>;
   updateItemPhotos: (item: LostItem, images: string[]) => Promise<void>;
   deleteLostItem: (itemId: string) => Promise<void>;
   toggleItemVisibility: (itemId: string, hidden: boolean) => Promise<void>;
@@ -659,6 +662,20 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  async function updateItemCategory(item: LostItem, nextCategory: ItemCategory): Promise<void> {
+    if (!isManagement) {
+      throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
+    }
+    if (item.category === nextCategory) return;
+    const isCategoryTitle = Object.values(CATEGORY_LABELS).includes(item.title.trim());
+    const nextTitle = isCategoryTitle ? CATEGORY_LABELS[nextCategory] : undefined;
+    try {
+      await updateLostItemCategoryInFirestore(item.id, nextCategory, nextTitle);
+    } catch (err) {
+      throw new Error(extractFriendlyFirestoreError(err, 'تعذر تحديث تصنيف القطعة في قاعدة البيانات.'));
+    }
+  }
+
   async function updateItemPhotos(item: LostItem, images: string[]): Promise<void> {
     if (!isManagement) {
       throw new Error('يرجى تسجيل الدخول بحساب Google المعتمد أولاً.');
@@ -889,6 +906,7 @@ export function MojoProvider({ children }: { children: React.ReactNode }) {
       rosterStats,
       createLostItem,
       createLostItemsBatch,
+      updateItemCategory,
       updateItemPhotos,
       deleteLostItem,
       toggleItemVisibility,

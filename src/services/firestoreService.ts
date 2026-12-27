@@ -166,7 +166,7 @@ export function subscribePublicLostItems(
   const q = query(
     collection(db, path),
     where('hidden', '==', false),
-    limit(100),
+    limit(300),
   );
   return onSnapshot(
     q,
@@ -191,7 +191,7 @@ export function subscribeAllLostItemsForAdmin(
   onError?: (err: unknown) => void,
 ): Unsubscribe {
   const path = 'lostItems';
-  const q = query(collection(db, path), limit(100));
+  const q = query(collection(db, path), limit(300));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -464,6 +464,26 @@ export async function updateLostItemPhotosInFirestore(
         updatedAt: serverTimestamp(),
       });
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateLostItemCategoryInFirestore(
+  itemId: string,
+  category: ItemCategory,
+  nextTitle?: string,
+): Promise<void> {
+  const path = `lostItems/${itemId}`;
+  const updates: Record<string, unknown> = {
+    category,
+    updatedAt: serverTimestamp(),
+  };
+  if (nextTitle && nextTitle.trim().length >= 2) {
+    updates.title = sanitizeText(nextTitle, FIELD_LIMITS.title.max);
+  }
+  try {
+    await updateDoc(doc(db, 'lostItems', itemId), updates);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

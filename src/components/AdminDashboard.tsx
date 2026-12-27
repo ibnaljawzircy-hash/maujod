@@ -111,6 +111,7 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
     rosterStats,
     createLostItem,
     createLostItemsBatch,
+    updateItemCategory,
     updateItemPhotos,
     deleteLostItem,
     toggleItemVisibility,
@@ -608,6 +609,19 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
       );
     } finally {
       setBulkSaving(false);
+    }
+  }
+
+  async function handleChangeItemCategory(item: LostItem, nextCategory: ItemCategory) {
+    if (item.category === nextCategory) return;
+    setAdminError('');
+    setBusyId(item.id);
+    try {
+      await updateItemCategory(item, nextCategory);
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'تعذر تعديل تصنيف القطعة.');
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -1634,11 +1648,36 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                               {ITEM_STATUS_LABELS[item.status]}
                             </span>
                           </div>
-                          <p className="font-semibold text-sm text-slate-900 leading-snug">
-                            {item.title}
-                          </p>
+                          {!Object.values(CATEGORY_LABELS).includes(item.title.trim()) && (
+                            <p className="font-semibold text-sm text-slate-900 leading-snug">
+                              {item.title}
+                            </p>
+                          )}
+                          <div className="pt-0.5">
+                            <label htmlFor={`mob-cat-${item.id}`} className="sr-only">
+                              تصنيف القطعة {item.referenceCode}
+                            </label>
+                            <select
+                              id={`mob-cat-${item.id}`}
+                              value={item.category}
+                              disabled={isBusy}
+                              onChange={(e) =>
+                                void handleChangeItemCategory(
+                                  item,
+                                  e.target.value as ItemCategory,
+                                )
+                              }
+                              className="w-full max-w-[200px] px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:border-[#103576] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576] disabled:opacity-60 cursor-pointer"
+                            >
+                              {(Object.keys(CATEGORY_LABELS) as ItemCategory[]).map((key) => (
+                                <option key={key} value={key}>
+                                  {CATEGORY_LABELS[key]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                           <p className="text-xs text-slate-500">
-                            {CATEGORY_LABELS[item.category]} · {item.foundLocation} ·{' '}
+                            {item.foundLocation} ·{' '}
                             <span className="font-mono tabular-nums">{item.foundDate}</span>
                           </p>
                           {item.isDemo && (
@@ -1816,15 +1855,42 @@ export function AdminDashboard({ onShareWhatsApp }: AdminDashboardProps) {
                                 </span>
                               )}
                             </button>
-                            <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 truncate max-w-xs">
-                                {item.title}
-                              </p>
-                              <p className="text-xs text-slate-500">
-                                {CATEGORY_LABELS[item.category]}
-                                {item.isDemo ? ' · نموذج تجريبي' : ''}
-                                {item.createdByLabel ? ` · أضافها: ${item.createdByLabel}` : ''}
-                              </p>
+                            <div className="min-w-0 space-y-1">
+                              {!Object.values(CATEGORY_LABELS).includes(item.title.trim()) && (
+                                <p className="font-semibold text-slate-900 truncate max-w-xs">
+                                  {item.title}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label htmlFor={`tbl-cat-${item.id}`} className="sr-only">
+                                  تعديل تصنيف القطعة {item.referenceCode}
+                                </label>
+                                <select
+                                  id={`tbl-cat-${item.id}`}
+                                  value={item.category}
+                                  disabled={isBusy}
+                                  onChange={(e) =>
+                                    void handleChangeItemCategory(
+                                      item,
+                                      e.target.value as ItemCategory,
+                                    )
+                                  }
+                                  className="px-2.5 py-1 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:border-[#103576] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#103576]/25 focus:border-[#103576] disabled:opacity-60 cursor-pointer"
+                                >
+                                  {(Object.keys(CATEGORY_LABELS) as ItemCategory[]).map((key) => (
+                                    <option key={key} value={key}>
+                                      {CATEGORY_LABELS[key]}
+                                    </option>
+                                  ))}
+                                </select>
+                                {(item.isDemo || item.createdByLabel) && (
+                                  <span className="text-xs text-slate-500">
+                                    {item.isDemo ? 'نموذج تجريبي' : ''}
+                                    {item.isDemo && item.createdByLabel ? ' · ' : ''}
+                                    {item.createdByLabel ? `أضافها: ${item.createdByLabel}` : ''}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>
